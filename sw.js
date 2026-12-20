@@ -1,6 +1,6 @@
 // Network first (so updates show up), with the cache as an offline fallback.
 // Bump CACHE when the list of files below changes.
-const CACHE = 'pitstop-v5';
+const CACHE = 'pitstop-v6';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'fonts/inter-latin.woff2', 'fonts/jetbrains-mono-latin.woff2',
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (e) => {
       const cache = await caches.open(CACHE);
       try {
         const res = await Promise.race([
-          fetch(req),
+          fetch(req, { cache: 'no-cache' }), // always revalidate: GitHub Pages caches files for 10 minutes
           new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 3000)),
         ]);
         if (res.ok) cache.put(req, res.clone());

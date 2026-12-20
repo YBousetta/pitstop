@@ -51,6 +51,10 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
+const BUILD = '6';
+const LAYOUT_KEY = 'pitstop.layout';
+const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
+
 // Installed iPhone apps can report a layout height shorter than the screen (by the status bar), which
 // leaves a strip under the tab bar and sheets. Measure, and in standalone mode never go below the screen.
 const docEl = document.documentElement;
@@ -60,7 +64,12 @@ function fitViewport() {
   let h = Math.max(window.innerHeight, docEl.clientHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
   const portrait = window.innerHeight >= window.innerWidth;
   if (isStandalone() && portrait) h = Math.max(h, screen.height, screen.width);
+  const seen = Math.max(window.innerHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
+  const gap = isStandalone() && portrait ? Math.max(0, Math.max(screen.height, screen.width) - seen) : 0;
+  // Auto: if the page is shorter than the screen, use the taller layout (a normal page, not a fixed one)
+  const mode = savedLayout() || (gap > 20 ? 'tall' : 'fixed');
   docEl.classList.toggle('standalone', isStandalone());
+  docEl.classList.toggle('tall', mode === 'tall');
   docEl.style.setProperty('--app-h', h + 'px');
   if (ui.debug) render();
 }
@@ -87,6 +96,7 @@ function measure() {
     `vh ${probe('height:100vh')}  svh ${probe('height:100svh')}  lvh ${probe('height:100lvh')}  dvh ${probe('height:100dvh')}`,
     `safe top ${probe('height:env(safe-area-inset-top)')}  bottom ${probe('height:env(safe-area-inset-bottom)')}`,
     `--app-h ${docEl.style.getPropertyValue('--app-h')}  app ${Math.round(r.top)}..${Math.round(r.bottom)} (${Math.round(r.height)})`,
+    `layout ${docEl.classList.contains('tall') ? 'tall' : 'fixed'} (${savedLayout() || 'auto'})  doc ${docEl.scrollHeight}  build ${BUILD}`,
   ].join('\n');
 }
 
@@ -124,7 +134,7 @@ function render() {
     html += sheetsView(c, ui);
   }
   if (ui.debug) {
-    html += `<div class="dbg" data-key="dbg"><pre>${esc(measure())}</pre><div class="g2"><button class="bsm bs" data-act="dbgtick">Test haptic</button><button class="bsm bs" data-act="dbgclose">Close</button></div></div>`;
+    html += `<div class="dbg" data-key="dbg"><pre>${esc(measure())}</pre><div class="g2"><button class="bsm bs" data-act="dbgtick">Test haptic</button><button class="bsm bs" data-act="dbglayout">Layout: ${savedLayout() || 'auto'}</button></div><button class="bsm bs" data-act="dbgclose">Close</button></div>`;
   }
   if (ui.toast) {
     const bare = !c.car || !TAB_SCREENS.includes(ui.screen) || ui.modal;
@@ -1071,6 +1081,12 @@ const ACT = {
   scanread: () => readReport(ui.scan.text),
   scanadd: (el) => scanAdd(Number(el.dataset.i)),
   dbgtick: () => haptic(30),
+  dbglayout: () => {
+    const next = { '': 'fixed', fixed: 'tall', tall: '' }[savedLayout()];
+    try { next ? localStorage.setItem(LAYOUT_KEY, next) : localStorage.removeItem(LAYOUT_KEY); } catch {}
+    fitViewport();
+    render();
+  },
   dbgclose: () => ((ui.debug = false), render()),
 };
 
@@ -1237,7 +1253,18 @@ render();
 notifyIfDue();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded || ui.modal || ui.sheet) return; // first install: nothing to replace; never interrupt a form
+    reloaded = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+    check();
+  }).catch(() => {});
 }
 
 // handy for tests and debugging in the browser console

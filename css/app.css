@@ -246,3 +246,10 @@ html.standalone .app { min-height: 100vh; }
 .brand { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .dbg { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-t) + 8px); z-index: 60; background: rgba(0, 0, 0, .88); color: #E6E6E6; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .dbg pre { margin: 0; font: 11px/1.45 'JetBrains Mono', ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Taller layout, for installed iPhone apps whose page is shorter than the screen: an ordinary absolutely
+   positioned app inside a page as tall as the screen, instead of a fixed one. */
+html.tall { height: auto; overflow: visible; overflow-x: clip; }
+html.tall body { position: relative; inset: auto; width: 100%; height: var(--app-h); min-height: var(--app-h); overflow: visible; overflow-x: clip; }
+html.tall .app { position: absolute; inset: auto; top: 0; left: 0; right: 0; height: var(--app-h); margin: 0 auto; }
+html.tall .peek-layer { position: absolute; }
