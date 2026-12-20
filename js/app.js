@@ -952,6 +952,17 @@ const schedule = () => {
 subscribe(schedule);
 onSyncChange(schedule);
 
+// iOS pans the page up when the keyboard opens and can leave it shifted afterwards. Snap it back.
+const snapBack = () => {
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  const sc = document.scrollingElement;
+  if (sc && (sc.scrollLeft || sc.scrollTop)) sc.scrollTo(0, 0);
+};
+root.addEventListener('focusout', () => setTimeout(snapBack, 60));
+window.visualViewport?.addEventListener('resize', snapBack);
+window.addEventListener('scroll', snapBack, { passive: true });
+window.addEventListener('orientationchange', () => setTimeout(snapBack, 300));
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     notifyIfDue();

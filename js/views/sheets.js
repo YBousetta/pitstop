@@ -30,7 +30,7 @@ function fuelSheet(c, ui) {
   const summary = `${litres ? `≈ ${fmt(litres, 1)} L · ` : ''}${f.price ? `${esc(f.price)} MAD/L · ` : ''}${f.date === c.today ? 'Today' : fdS(f.date)}`;
   const on = (b) => (b ? 'background:var(--ink);color:var(--onink)' : 'background:var(--sf2);color:var(--tx)');
   return sheet(ui, 'sh-fuel', 'Add fill-up', `
-    <label style="position:relative;display:block"><span style="position:absolute;left:-9999px">Amount paid</span><input class="inp num" value="${esc(f.mad)}" data-in="fuel" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
+    <label style="position:relative;display:block"><span class="sr">Amount paid</span><input class="inp num" value="${esc(f.mad)}" data-in="fuel" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
     <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
       ${QUICK_AMOUNTS.map((v) => `<button class="bsm" data-act="fuelquick" data-v="${v}" aria-pressed="${mad === v}" style="${on(mad === v)}">${v}</button>`).join('')}
     </div>
@@ -54,7 +54,7 @@ function fuelSheet(c, ui) {
 function kmSheet(c, ui) {
   const k = ui.km;
   return sheet(ui, 'sh-km', 'Current mileage', `
-    <label style="position:relative;display:block"><span style="position:absolute;left:-9999px">Kilometers</span><input class="inp num" value="${esc(k.draft)}" data-in="kmdraft" inputmode="numeric" style="height:68px;font-size:32px;font-weight:500;padding-right:60px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">km</span></label>
+    <label style="position:relative;display:block"><span class="sr">Kilometers</span><input class="inp num" value="${esc(k.draft)}" data-in="kmdraft" inputmode="numeric" style="height:68px;font-size:32px;font-weight:500;padding-right:60px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">km</span></label>
     <div style="display:flex;gap:8px">${KM_STEPS.map((v) => `<button class="bsm bs" data-act="kmstep" data-v="${v}" style="flex:1">+${v}</button>`).join('')}</div>
     ${k.err ? `<span role="alert" class="err">${esc(k.err)}</span>` : ''}
     <button class="btn bp" data-act="savekm">Save mileage</button>`, { label: 'Current mileage' });
@@ -150,7 +150,7 @@ function jobsSheet(c, ui) {
       ${!groups.length ? '<p class="cap" style="margin:8px 4px;font-size:15px">No match, pick “Other repair” and describe it</p>' : ''}
     </div>
     <button class="btn ${n ? 'bp' : 'bs'}" data-act="addpicked" style="flex:none">${n ? `Add ${n}${n > 1 ? ' jobs' : ' job'}` : 'Select what was done'}</button>`,
-  { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(100dvh - 24px))' });
+  { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(100svh - 24px))' });
 }
 
 function jobSheet(c, ui) {
