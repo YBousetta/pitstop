@@ -254,3 +254,10 @@ html.tall body { position: relative; inset: auto; width: 100%; height: var(--app
 html.tall .app { position: absolute; inset: auto; top: 0; left: 0; right: 0; height: var(--app-h); margin: 0 auto; }
 html.tall .peek-layer { position: absolute; }
 html.tall .scroll, html.tall .sh, html.tall .mbody { overscroll-behavior: none; }
+
+/* Keyboard open: the app is only as tall as the part of the screen above the keyboard */
+html.kb { --safe-b: 0px; }
+html.kb .app { position: fixed; inset: auto; left: 0; right: 0; margin: 0 auto; top: var(--kb-top, 0px); height: var(--kb-h); min-height: 0; }
+html.kb .tabs { display: none; }
+html.kb .page { padding-bottom: 24px; }
+html.kb .sh { max-height: calc(var(--kb-h) - 12px); }

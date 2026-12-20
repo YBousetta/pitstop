@@ -51,7 +51,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '7';
+const BUILD = '8';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -61,6 +61,7 @@ const docEl = document.documentElement;
 const isStandalone = () => navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
 function fitViewport() {
   const vv = window.visualViewport;
+  if (kbOn || (vv && keyboardShown(vv.height))) return;
   let h = Math.max(window.innerHeight, docEl.clientHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
   const portrait = window.innerHeight >= window.innerWidth;
   if (isStandalone() && portrait) h = Math.max(h, screen.height, screen.width);
@@ -75,6 +76,53 @@ function fitViewport() {
 ['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(fitViewport, ev === 'orientationchange' ? 300 : 0)));
 window.visualViewport?.addEventListener('resize', fitViewport);
 root.addEventListener('focusout', () => setTimeout(fitViewport, 120));
+
+// ---- on-screen keyboard
+// iOS keeps the layout viewport the same size when the keyboard opens and pans the visible part instead.
+// So while a field has focus and the visible viewport is much shorter than usual, the app is fitted to
+// the visible part (above the keyboard), and the focused field is scrolled into view inside it.
+const isField = (el) => !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !['checkbox', 'radio', 'button', 'submit', 'file', 'range'].includes(el.type);
+let kbOn = false;
+let vvBase = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+let scrollTimer = 0;
+function keyboardShown(vvH) {
+  return isField(document.activeElement) && vvH < vvBase - 100;
+}
+function kbApply(vvH, vvTop = 0) {
+  if (keyboardShown(vvH)) {
+    kbOn = true;
+    docEl.classList.add('kb');
+    docEl.style.setProperty('--kb-top', Math.round(vvTop) + 'px');
+    docEl.style.setProperty('--kb-h', Math.round(vvH) + 'px');
+    docEl.style.setProperty('--app-h', Math.round(vvH) + 'px');
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      const el = document.activeElement;
+      if (isField(el)) el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    }, 80);
+  } else if (kbOn) {
+    kbOn = false;
+    docEl.classList.remove('kb');
+    docEl.style.removeProperty('--kb-top');
+    docEl.style.removeProperty('--kb-h');
+    fitViewport();
+    setTimeout(() => {
+      if (!isField(document.activeElement) && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+    }, 60);
+  } else if (!isField(document.activeElement)) {
+    vvBase = Math.max(vvBase, vvH);
+  }
+}
+const kbSync = () => {
+  const vv = window.visualViewport;
+  if (vv) kbApply(vv.height, vv.offsetTop);
+};
+window.visualViewport?.addEventListener('resize', kbSync);
+window.visualViewport?.addEventListener('scroll', kbSync);
+// the keyboard animates in, so look again a couple of times after focus
+root.addEventListener('focusin', () => [60, 250, 500].forEach((ms) => setTimeout(kbSync, ms)));
+root.addEventListener('focusout', () => [80, 300].forEach((ms) => setTimeout(kbSync, ms)));
+window.addEventListener('orientationchange', () => { vvBase = 0; setTimeout(() => { vvBase = window.visualViewport?.height || window.innerHeight; }, 400); });
 fitViewport();
 
 function measure() {
@@ -1236,6 +1284,7 @@ document.addEventListener('touchmove', (e) => {
 
 // iOS pans the page up when the keyboard opens and can leave it shifted afterwards. Snap it back.
 const snapBack = () => {
+  if (kbOn || isField(document.activeElement)) return; // never fight iOS while a field is being typed in
   if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
   const sc = document.scrollingElement;
   if (sc && (sc.scrollLeft || sc.scrollTop)) sc.scrollTo(0, 0);
@@ -1272,4 +1321,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // handy for tests and debugging in the browser console
-window.__pitstop = { ui, store, render };
+window.__pitstop = { ui, store, render, kbApply };
