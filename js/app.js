@@ -51,7 +51,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '6';
+const BUILD = '7';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -64,10 +64,9 @@ function fitViewport() {
   let h = Math.max(window.innerHeight, docEl.clientHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
   const portrait = window.innerHeight >= window.innerWidth;
   if (isStandalone() && portrait) h = Math.max(h, screen.height, screen.width);
-  const seen = Math.max(window.innerHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
-  const gap = isStandalone() && portrait ? Math.max(0, Math.max(screen.height, screen.width) - seen) : 0;
-  // Auto: if the page is shorter than the screen, use the taller layout (a normal page, not a fixed one)
-  const mode = savedLayout() || (gap > 20 ? 'tall' : 'fixed');
+  // Decided only by whether this is an installed app, never by the measured height: the measured height
+  // changes when the layout changes, and deciding from it made the two layouts flip back and forth.
+  const mode = savedLayout() || (isStandalone() && portrait ? 'tall' : 'fixed');
   docEl.classList.toggle('standalone', isStandalone());
   docEl.classList.toggle('tall', mode === 'tall');
   docEl.style.setProperty('--app-h', h + 'px');
@@ -1229,6 +1228,11 @@ const schedule = () => {
 };
 subscribe(schedule);
 onSyncChange(schedule);
+
+document.addEventListener('touchmove', (e) => {
+  if (!docEl.classList.contains('tall') || e.touches.length > 1) return;
+  if (!e.target.closest?.('.scroll, .sh, .mbody, textarea')) e.preventDefault();
+}, { passive: false });
 
 // iOS pans the page up when the keyboard opens and can leave it shifted afterwards. Snap it back.
 const snapBack = () => {

@@ -253,3 +253,4 @@ html.tall { height: auto; overflow: visible; overflow-x: clip; }
 html.tall body { position: relative; inset: auto; width: 100%; height: var(--app-h); min-height: var(--app-h); overflow: visible; overflow-x: clip; }
 html.tall .app { position: absolute; inset: auto; top: 0; left: 0; right: 0; height: var(--app-h); margin: 0 auto; }
 html.tall .peek-layer { position: absolute; }
+html.tall .scroll, html.tall .sh, html.tall .mbody { overscroll-behavior: none; }
