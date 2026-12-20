@@ -28,6 +28,7 @@
   --pad-t: calc(var(--safe-t) + 20px);
   --tabs-h: calc(50px + max(var(--safe-b), 10px));
   --ease: cubic-bezier(.32, .72, 0, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
 }
 
 /* The page itself never scrolls, in either direction: the body is pinned to the visible area and the
@@ -52,8 +53,17 @@ noscript { display: block; padding: 24px; color: var(--tx); }
 }
 @media (min-width: 521px) { .app { box-shadow: 0 0 0 1px var(--ln); } }
 
-.app button { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: opacity .15s var(--ease), transform .15s var(--ease); }
-.app button:active { opacity: .6; transform: scale(.98); }
+.app button, .app label.btn, .app label.bsm { cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  transition: transform .34s var(--spring), opacity .2s var(--ease), background-color .15s var(--ease), border-color .15s var(--ease); }
+/* press: dips fast, springs back with a little overshoot on release */
+.app button:active, .app label.btn:active, .app label.bsm:active { transform: scale(.95); opacity: .86; transition-duration: .05s, .05s, .12s, .12s; }
+.app .row:active, .app .tab:active, .app .scrim:active { transform: none; opacity: 1; }
+.app button.row:active, .app a.row:active { background-color: rgba(255, 255, 255, .07); transition-duration: 0s; }
+.app .card.row:active, .app .banner:active { transform: scale(.985); opacity: 1; }
+.tab svg { transition: transform .34s var(--spring); }
+.tab:active svg { transform: scale(.82); transition-duration: .05s; }
+.seg-b:active, .chk, .sw:active { transform: none; }
+.sw:active span { transform: scale(.92); }
 .app button:focus-visible, .app a:focus-visible, .app label:has(.file:focus-visible) { outline: 2px solid var(--ac); outline-offset: 2px; }
 .app input::placeholder, .app textarea::placeholder { color: var(--mu); }
 
@@ -115,7 +125,7 @@ input[type=date].inp::-webkit-date-and-time-value { text-align: left; }
 
 /* structure */
 .status { position: absolute; top: 0; left: 0; right: 0; height: var(--safe-t); z-index: 17; background: var(--bar); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); pointer-events: none; }
-.scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; touch-action: pan-y; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.scroll { background: var(--bg); position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overflow-x: clip; overscroll-behavior: none; touch-action: pan-y; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .scroll::-webkit-scrollbar { display: none; }
 .page { padding: var(--pad-t) 16px calc(var(--tabs-h) + 32px); display: flex; flex-direction: column; min-height: 100%; }
 .page.plain { padding-bottom: calc(var(--safe-b) + 48px); }
@@ -130,7 +140,7 @@ input[type=date].inp::-webkit-date-and-time-value { text-align: left; }
 .tab { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; position: relative; padding: 0; min-width: 0; white-space: nowrap; }
 @media (max-width: 340px) { .tab { font-size: 10px; } }
 .fab { width: 54px; height: 54px; margin-top: -26px; background: var(--ink); color: var(--onink); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 5px var(--bg), 0 8px 18px -8px rgba(0, 0, 0, .4); transition: transform .3s var(--ease); }
-.tab:active .fab { transform: scale(.92); }
+.tab:active .fab { transform: scale(.88); transition-duration: .05s; }
 .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); z-index: 20; }
 .sh { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100vh - 24px); max-height: calc(100svh - 24px); overflow-y: auto; overflow-x: hidden; background: var(--sf); padding: 12px 20px calc(var(--safe-b) + 28px); display: flex; flex-direction: column; gap: 16px; scrollbar-width: none; }
 .sh::-webkit-scrollbar { display: none; }
@@ -216,3 +226,17 @@ input[type=date].inp::-webkit-date-and-time-value { text-align: left; }
   .app button, .seg-t, .sw span, .sw, .fab { transition: none; }
   .pp *, .gg *, .oj *, .pi { animation: none !important; transition: none !important; }
 }
+
+/* screen underneath a slide or a swipe, drawn static */
+.peek-layer { z-index: 0; pointer-events: none; --p: 0; }
+#app { z-index: 1; }
+body.swiping #app { background: transparent; }
+body.swiping #app > .scroll { box-shadow: -14px 0 32px rgba(0, 0, 0, .55); will-change: transform; }
+.peek-layer, .peek-layer * { animation: none !important; transition: none !important; }
+.peek-layer .scroll, .peek-layer .tabs { transform: translate3d(calc(-28% * (1 - var(--p))), 0, 0); will-change: transform; }
+.peek-dim { position: absolute; inset: 0; background: #000; opacity: calc(.45 * (1 - var(--p))); z-index: 12; }
+
+/* smoother motion: animate only transform and opacity on their own layers */
+.sh, .scrim, .nav-modal, .toast { will-change: transform, opacity; backface-visibility: hidden; }
+.tabs { transform: translateZ(0); }
+@media (prefers-reduced-motion: reduce) { .app button:active { transform: none; } .tab svg { transition: none; } }

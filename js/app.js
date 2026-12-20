@@ -50,9 +50,9 @@ const ui = {
 
 // ---------------------------------------------------------------- render
 
-function tabsHtml(c) {
+function tabsHtml(c, screen = ui.screen) {
   const tab = (id, label, icon, extra = '') => {
-    const on = ui.screen === id;
+    const on = screen === id;
     return `<button class="tab" data-act="tab" data-to="${id}" aria-label="${label}" ${on ? 'aria-current="page"' : ''} style="color:${on ? 'var(--tx)' : 'var(--mu)'};font-weight:${on ? 600 : 500}">${ic(icon, { size: 22 })}<span>${label}</span>${extra}</button>`;
   };
   const badge = c.open.length ? `<span aria-hidden="true" style="position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;background:var(--ac);color:var(--onac);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center">${c.open.length}</span>` : '';
@@ -65,6 +65,10 @@ function tabsHtml(c) {
 }
 
 function render() {
+  if (busy) {
+    pendingRender = true;
+    return;
+  }
   const c = derive(ui);
   let html = '<div class="status"></div>';
   if (!c.car) {
@@ -118,19 +122,217 @@ function toast(msg, undo) {
 
 // ---------------------------------------------------------------- navigation
 
+const PUSH_SCREENS = ['settings', 'notifs', 'glovebox', 'scan'];
+const CHILD_SCREENS = ['notifs', 'glovebox', 'scan'];
+const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const easeOut = (k) => 1 - Math.pow(1 - k, 4);
+const PARALLAX = 28; // % the screen underneath travels while the top one slides
+
+// While a slide or a drag runs, `busy` holds back renders so the morph cannot reset the transforms.
+let busy = false;
+let pendingRender = false;
+let peek = null;
+let hist = 0;
+let ignorePop = 0;
+
+const topEl = () => root.querySelector('.scroll');
+const backTarget = () => ui.prev || (CHILD_SCREENS.includes(ui.screen) ? 'settings' : 'home');
+const canBack = () => PUSH_SCREENS.includes(ui.screen) && !ui.sheet && !ui.modal && !ui.closing && !ui.mclosing;
+
+function release() {
+  busy = false;
+  if (pendingRender) {
+    pendingRender = false;
+    render();
+  }
+}
+
+// A static copy of another screen, drawn underneath the one that is sliding.
+function mountPeek(screen) {
+  const c = derive(ui);
+  const view = { ...c, navClass: '', backLabel: CHILD_SCREENS.includes(screen) ? 'Settings' : 'Home' };
+  const plain = !TAB_SCREENS.includes(screen);
+  peek = document.createElement('div');
+  peek.className = 'app peek-layer';
+  peek.setAttribute('aria-hidden', 'true');
+  peek.inert = true;
+  peek.innerHTML = `<div class="status"></div><div class="scroll"><div class="page${plain ? ' plain' : ''}">${SCREENS[screen](view, ui)}</div></div>${plain ? '' : tabsHtml(c, screen)}<div class="peek-dim"></div>`;
+  document.body.insertBefore(peek, root);
+  document.body.classList.add('swiping');
+}
+function unmountPeek() {
+  peek?.remove();
+  peek = null;
+  document.body.classList.remove('swiping');
+}
+// p = 0: top screen in place. p = 1: top screen fully off to the right.
+function setP(p) {
+  const t = topEl();
+  if (t) t.style.transform = p > 0 ? `translate3d(${(p * root.clientWidth).toFixed(1)}px,0,0)` : '';
+  peek?.style.setProperty('--p', p.toFixed(4));
+}
+function tween(from, to, ms, onUpdate) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      onUpdate(from + (to - from) * easeOut(k));
+      if (k < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 function go(to, nav = 'tab') {
   if (to === ui.screen && !ui.sheet && !ui.modal) return;
-  ui.prev = nav === 'push' ? ui.screen : null;
+  const from = ui.screen;
+  const slide = nav === 'push' && !reduced() && !busy;
+  if (slide) mountPeek(from);
+  ui.prev = nav === 'push' ? from : null;
   ui.screen = to;
   ui.nav = nav;
-  ui.screenNav = navClassFor(nav);
+  ui.screenNav = nav === 'push' || nav === 'pop' ? '' : navClassFor(nav);
   ui.sheet = null;
   ui.closing = false;
+  if (nav === 'push') {
+    try {
+      history.pushState({ pitstop: 1 }, '');
+      hist++;
+    } catch {}
+  }
   render();
-  root.querySelector('.scroll')?.scrollTo(0, 0);
+  topEl()?.scrollTo(0, 0);
+  if (slide) {
+    busy = true;
+    setP(1);
+    tween(1, 0, 380, setP).then(() => {
+      setP(0);
+      unmountPeek();
+      release();
+    });
+  }
 }
+
+// Leave a pushed screen without any animation (the animation already happened, or the browser did it).
+function finishBack() {
+  ui.screen = backTarget();
+  ui.prev = null;
+  ui.nav = 'pop';
+  ui.screenNav = '';
+  ui.sheet = null;
+  ui.closing = false;
+  busy = false;
+  pendingRender = false;
+  render();
+  const t = topEl();
+  if (t) {
+    t.style.transform = '';
+    t.scrollTo(0, 0);
+  }
+  unmountPeek();
+  if (hist > 0) {
+    hist--;
+    ignorePop++;
+    try {
+      history.back();
+    } catch {
+      ignorePop--;
+    }
+  }
+}
+
 function back() {
-  go(ui.prev || (['notifs', 'glovebox', 'scan'].includes(ui.screen) ? 'settings' : 'home'), 'pop');
+  if (!canBack() || busy) return;
+  if (reduced()) return finishBack();
+  busy = true;
+  mountPeek(backTarget());
+  setP(0);
+  tween(0, 1, 340, setP).then(finishBack);
+}
+
+// Swipe from the left edge to go back, with the previous screen following underneath.
+const EDGE = 26;
+let drag = null;
+document.addEventListener('touchstart', (e) => {
+  if (drag || busy || e.touches.length !== 1 || !canBack()) return;
+  const t = e.touches[0];
+  if (t.clientX > EDGE) return;
+  drag = { x0: t.clientX, y0: t.clientY, dx: 0, vx: 0, lastX: t.clientX, lastT: performance.now(), locked: false };
+}, { passive: true });
+
+document.addEventListener('touchmove', (e) => {
+  if (!drag) return;
+  const t = e.touches[0];
+  const dx = t.clientX - drag.x0;
+  const dy = t.clientY - drag.y0;
+  if (!drag.locked) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return void (drag = null);
+    if (dx < 10 || dx < Math.abs(dy) * 1.2) return;
+    drag.locked = true;
+    busy = true;
+    mountPeek(backTarget());
+    document.activeElement?.blur?.();
+  }
+  e.preventDefault();
+  const now = performance.now();
+  if (now > drag.lastT) drag.vx = 0.8 * drag.vx + 0.2 * ((t.clientX - drag.lastX) / (now - drag.lastT));
+  drag.lastX = t.clientX;
+  drag.lastT = now;
+  drag.dx = Math.max(0, dx);
+  setP(Math.min(1, drag.dx / root.clientWidth));
+}, { passive: false });
+
+async function endDrag() {
+  const d = drag;
+  drag = null;
+  if (!d?.locked) return;
+  const p = Math.min(1, d.dx / root.clientWidth);
+  if (p > 0.33 || (d.vx > 0.5 && d.dx > 40)) {
+    haptic();
+    await tween(p, 1, Math.max(150, 320 * (1 - p)), setP);
+    finishBack();
+  } else {
+    await tween(p, 0, Math.max(150, 120 + 220 * p), setP);
+    setP(0);
+    unmountPeek();
+    release();
+  }
+}
+document.addEventListener('touchend', endDrag);
+document.addEventListener('touchcancel', endDrag);
+
+// The browser's own back (Android button, Safari edge swipe) does the same thing.
+window.addEventListener('popstate', () => {
+  if (ignorePop > 0) return void ignorePop--;
+  if (hist > 0) hist--;
+  if (canBack() && !busy) {
+    hist = Math.max(0, hist);
+    const keep = hist;
+    finishBack();
+    hist = keep;
+  }
+});
+
+// A small tick under the finger. Android vibrates; iPhones (iOS 17.4+) give a tick when a hidden
+// switch is toggled from a tap.
+let tickEl = null;
+let lastTick = 0;
+function haptic(ms = 8) {
+  const now = performance.now();
+  if (now - lastTick < 40) return;
+  lastTick = now;
+  try {
+    if (navigator.vibrate) return void navigator.vibrate(ms);
+    if (!tickEl) {
+      tickEl = document.createElement('label');
+      tickEl.setAttribute('aria-hidden', 'true');
+      tickEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
+      tickEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+      document.body.appendChild(tickEl);
+    }
+    tickEl.click();
+  } catch {}
 }
 
 function openSheet(type, extra = {}) {
@@ -911,6 +1113,7 @@ root.addEventListener('click', (e) => {
   if (el.dataset.act === 'scrim' && e.target !== el) return;
   const fn = ACT[el.dataset.act];
   if (!fn) return;
+  if (el.dataset.act !== 'scrim') haptic();
   fn(el, e);
 });
 
