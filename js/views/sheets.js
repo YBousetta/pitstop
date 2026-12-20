@@ -150,7 +150,7 @@ function jobsSheet(c, ui) {
       ${!groups.length ? '<p class="cap" style="margin:8px 4px;font-size:15px">No match, pick “Other repair” and describe it</p>' : ''}
     </div>
     <button class="btn ${n ? 'bp' : 'bs'}" data-act="addpicked" style="flex:none">${n ? `Add ${n}${n > 1 ? ' jobs' : ' job'}` : 'Select what was done'}</button>`,
-  { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(100svh - 24px))' });
+  { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(var(--app-h,100svh) - 24px))' });
 }
 
 function jobSheet(c, ui) {

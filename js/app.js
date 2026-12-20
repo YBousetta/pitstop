@@ -45,8 +45,50 @@ const ui = {
   jobQuery: '', pickSel: {}, fxCost: '', fxDel: false, docDel: false,
   syncForm: { owner: '', repo: '', token: '', code: '', err: '', busy: false, invite: false },
   welcome: { name: '', sub: '', km: '', oilAt: '', oilEvery: '', code: '', err: '' },
-  scan: blankScan(), toast: null,
+  scan: blankScan(), toast: null, debug: false,
 };
+
+
+// ---------------------------------------------------------------- viewport
+
+// Installed iPhone apps can report a layout height shorter than the screen (by the status bar), which
+// leaves a strip under the tab bar and sheets. Measure, and in standalone mode never go below the screen.
+const docEl = document.documentElement;
+const isStandalone = () => navigator.standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+function fitViewport() {
+  const vv = window.visualViewport;
+  let h = Math.max(window.innerHeight, docEl.clientHeight, vv ? Math.round(vv.height + vv.offsetTop) : 0);
+  const portrait = window.innerHeight >= window.innerWidth;
+  if (isStandalone() && portrait) h = Math.max(h, screen.height, screen.width);
+  docEl.classList.toggle('standalone', isStandalone());
+  docEl.style.setProperty('--app-h', h + 'px');
+  if (ui.debug) render();
+}
+['resize', 'orientationchange', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => setTimeout(fitViewport, ev === 'orientationchange' ? 300 : 0)));
+window.visualViewport?.addEventListener('resize', fitViewport);
+root.addEventListener('focusout', () => setTimeout(fitViewport, 120));
+fitViewport();
+
+function measure() {
+  const probe = (css) => {
+    const d = document.createElement('div');
+    d.style.cssText = `position:fixed;left:0;top:0;width:1px;visibility:hidden;pointer-events:none;${css}`;
+    document.body.appendChild(d);
+    const v = Math.round(d.getBoundingClientRect().height);
+    d.remove();
+    return v;
+  };
+  const vv = window.visualViewport;
+  const r = root.getBoundingClientRect();
+  return [
+    `standalone ${isStandalone()} (nav ${navigator.standalone}) ios ${/iPhone|iPad/.test(navigator.userAgent)}`,
+    `screen ${screen.width}x${screen.height}  window ${innerWidth}x${innerHeight}`,
+    `visual ${vv ? Math.round(vv.width) + 'x' + Math.round(vv.height) + ' +' + Math.round(vv.offsetTop) : 'n/a'}  html ${docEl.clientWidth}x${docEl.clientHeight}`,
+    `vh ${probe('height:100vh')}  svh ${probe('height:100svh')}  lvh ${probe('height:100lvh')}  dvh ${probe('height:100dvh')}`,
+    `safe top ${probe('height:env(safe-area-inset-top)')}  bottom ${probe('height:env(safe-area-inset-bottom)')}`,
+    `--app-h ${docEl.style.getPropertyValue('--app-h')}  app ${Math.round(r.top)}..${Math.round(r.bottom)} (${Math.round(r.height)})`,
+  ].join('\n');
+}
 
 // ---------------------------------------------------------------- render
 
@@ -80,6 +122,9 @@ function render() {
     if (ui.modal === 'log' && ui.svc) html += logModal(c, ui);
     if (ui.modal === 'pay' && ui.pay) html += payModal(c, ui);
     html += sheetsView(c, ui);
+  }
+  if (ui.debug) {
+    html += `<div class="dbg" data-key="dbg"><pre>${esc(measure())}</pre><div class="g2"><button class="bsm bs" data-act="dbgtick">Test haptic</button><button class="bsm bs" data-act="dbgclose">Close</button></div></div>`;
   }
   if (ui.toast) {
     const bare = !c.car || !TAB_SCREENS.includes(ui.screen) || ui.modal;
@@ -314,24 +359,28 @@ window.addEventListener('popstate', () => {
   }
 });
 
-// A small tick under the finger. Android vibrates; iPhones (iOS 17.4+) give a tick when a hidden
-// switch is toggled from a tap.
-let tickEl = null;
+// A small tick under the finger. Android vibrates. iPhones have no vibrate API: toggling a hidden
+// <input type="checkbox" switch> from a tap makes Safari play its switch haptic (iOS 17.4+, unofficial).
 let lastTick = 0;
+function iosTick() {
+  const label = document.createElement('label');
+  label.setAttribute('aria-hidden', 'true');
+  label.style.display = 'none';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('switch', '');
+  label.appendChild(input);
+  document.head.appendChild(label);
+  label.click();
+  document.head.removeChild(label);
+}
 function haptic(ms = 8) {
   const now = performance.now();
   if (now - lastTick < 40) return;
   lastTick = now;
   try {
-    if (navigator.vibrate) return void navigator.vibrate(ms);
-    if (!tickEl) {
-      tickEl = document.createElement('label');
-      tickEl.setAttribute('aria-hidden', 'true');
-      tickEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
-      tickEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
-      document.body.appendChild(tickEl);
-    }
-    tickEl.click();
+    if (navigator.vibrate) navigator.vibrate(ms);
+    else iosTick();
   } catch {}
 }
 
@@ -1021,6 +1070,8 @@ const ACT = {
   scanreset: () => (ui.scan = blankScan()) && render(),
   scanread: () => readReport(ui.scan.text),
   scanadd: (el) => scanAdd(Number(el.dataset.i)),
+  dbgtick: () => haptic(30),
+  dbgclose: () => ((ui.debug = false), render()),
 };
 
 function readReport(txt) {
@@ -1146,6 +1197,14 @@ window.addEventListener('keydown', (e) => {
   if (ui.sheet) closeSheet();
   else if (ui.modal) closeModal();
 });
+
+let lp = null;
+root.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.brand')) return;
+  clearTimeout(lp);
+  lp = setTimeout(() => ((ui.debug = !ui.debug), render()), 800);
+});
+['pointerup', 'pointercancel', 'pointermove'].forEach((ev) => root.addEventListener(ev, () => clearTimeout(lp)));
 
 let raf = 0;
 const schedule = () => {
