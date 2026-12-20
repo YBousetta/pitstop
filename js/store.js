@@ -1,0 +1,172 @@
+// App state: shared data (synced between phones) + device settings (this phone only).
+import { emptyData, mergeState, COLLECTIONS } from './merge.js';
+import { uid, todayISO } from './util.js';
+
+const DATA_KEY = 'pitstop.data.v1';
+const DEVICE_KEY = 'pitstop.device.v1';
+
+const listeners = new Set();
+
+function safeGet(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+function safeSet(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch (e) {
+    console.warn('save failed', e);
+  }
+}
+
+function normalize(data) {
+  const d = data && typeof data === 'object' ? data : emptyData();
+  d.schema = 1;
+  for (const c of COLLECTIONS) d[c] = d[c] || {};
+  return d;
+}
+
+export const DEFAULT_DEVICE = {
+  name: '',
+  sync: null, // { owner, repo, path, token }
+  notif: { all: false, oil: true, papers: true, fixes: true, km: true },
+  lead: '30 days',
+  leadKm: '1,500 km',
+  notifTime: '09:00',
+  lastNotified: {},
+  lastBackup: null,
+};
+
+export const store = {
+  data: normalize(safeGet(DATA_KEY)),
+  device: { ...DEFAULT_DEVICE, ...(safeGet(DEVICE_KEY) || {}) },
+};
+store.device.notif = { ...DEFAULT_DEVICE.notif, ...(store.device.notif || {}) };
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+let localChangeHook = null;
+export function onLocalChange(fn) {
+  localChangeHook = fn;
+}
+
+function emit(local) {
+  safeSet(DATA_KEY, store.data);
+  listeners.forEach((fn) => fn());
+  if (local && localChangeHook) localChangeHook();
+}
+
+export function saveDevice(patch) {
+  Object.assign(store.device, patch);
+  safeSet(DEVICE_KEY, store.device);
+  listeners.forEach((fn) => fn());
+}
+
+// Called by sync with the merged result.
+export function replaceData(data) {
+  store.data = normalize(data);
+  emit(false);
+}
+
+export function importData(data) {
+  store.data = normalize(mergeState(store.data, normalize(data)));
+  emit(true);
+}
+
+export function resetData() {
+  store.data = emptyData();
+  emit(true);
+}
+
+// ---------- low-level record helpers ----------
+
+function touch(rec) {
+  rec.updatedAt = Date.now();
+  rec.updatedBy = store.device.name || undefined;
+  return rec;
+}
+
+function put(coll, id, patch) {
+  const cur = store.data[coll][id];
+  store.data[coll][id] = touch({ ...cur, ...patch, id });
+  emit(true);
+  return store.data[coll][id];
+}
+
+function drop(coll, id) {
+  const cur = store.data[coll][id];
+  if (!cur) return;
+  store.data[coll][id] = touch({ ...cur, deleted: true });
+  emit(true);
+}
+
+export const live = (map) => Object.values(map || {}).filter((r) => !r.deleted);
+
+// ---------- queries ----------
+
+export const car = () => {
+  const c = store.data.meta.car;
+  return c && !c.deleted ? c : null;
+};
+export const fixes = () => live(store.data.fixes);
+export const fills = () => live(store.data.fills).sort((a, b) => a.km - b.km || (a.date < b.date ? -1 : 1));
+export const records = () => live(store.data.records).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.updatedAt || 0) - (a.updatedAt || 0)));
+export const readings = () => live(store.data.readings).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.km - b.km));
+export const parts = () => live(store.data.parts);
+export const docs = () => live(store.data.docs);
+export const scans = () => live(store.data.scans).sort((a, b) => b.at - a.at);
+
+// ---------- mutations ----------
+
+export function saveCar(patch) {
+  return put('meta', 'car', patch);
+}
+
+export function addReading(km, date = todayISO()) {
+  const dup = live(store.data.readings).some((r) => r.date === date && r.km === km);
+  if (!dup) put('readings', uid('r_'), { date, km });
+}
+
+// Raise the odometer (never lowers it) and keep a dated reading for the km-a-day estimate.
+export function setKm(km, date = todayISO()) {
+  const c = car();
+  if (!c) return;
+  if (km > c.km) saveCar({ km });
+  addReading(km, date);
+}
+
+export function addFix(fix) {
+  return put('fixes', fix.id || uid('x_'), { done: false, fixedOn: '', cost: 0, note: '', photo: false, added: todayISO(), ...fix });
+}
+export const patchFix = (id, patch) => put('fixes', id, patch);
+export const removeFix = (id) => drop('fixes', id);
+export const restoreFix = (id) => {
+  const cur = store.data.fixes[id];
+  if (cur) put('fixes', id, { deleted: false });
+};
+
+export function addFill(fill) {
+  return put('fills', fill.id || uid('f_'), fill);
+}
+export const removeFill = (id) => drop('fills', id);
+
+export function addRecord(rec) {
+  return put('records', rec.id || uid('c_'), rec);
+}
+export const removeRecord = (id) => drop('records', id);
+
+export const savePart = (part) => put('parts', part.id, part);
+export const removePart = (id) => drop('parts', id);
+
+export const saveDoc = (id, patch) => put('docs', id, patch);
+export const removeDoc = (id) => drop('docs', id);
+
+export function addScan(scan) {
+  return put('scans', uid('s_'), { at: Date.now(), ...scan });
+}
