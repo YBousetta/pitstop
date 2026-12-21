@@ -1,6 +1,6 @@
 // The app: state, navigation, event handling and every save flow.
 import {
-  store, saveDevice, subscribe, car as getCar, saveCar, setKm, addReading, addFix, patchFix, removeFix, restoreFix,
+  store, saveDevice, subscribe, car as getCar, saveCar, setKm, addReading, correctKm, addFix, patchFix, removeFix, restoreFix,
   addFill, addRecord, savePart, removePart, saveDoc, removeDoc, addScan, removeRecord, fixes as allFixes, parts as allParts,
 } from './store.js';
 import { derive, navClassFor, DOC_DEFS } from './context.js';
@@ -8,6 +8,7 @@ import { morph } from './morph.js';
 import { esc, fmt, num, intOf, isISO, todayISO, fd, fdS, uid, slug, addMonths } from './util.js';
 import { ic, I } from './icons.js';
 import { JOB, REPAIR_JOBS, PAY_FIELDS, PAY_LEADS, UNTRACKED } from './catalog.js';
+import { dieselFor } from './fuelprices.js';
 import { parseEvery, everyLabel, parseReport, parseReadings, leadDays } from './predict.js';
 import { startSync, syncNow, syncState, onSyncChange, connect, disconnect, parseInvite } from './sync.js';
 import { putFile, delFile, load, forget, shrinkImage, urlFor } from './files.js';
@@ -51,7 +52,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '9';
+const BUILD = '10';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -562,17 +563,19 @@ function saveFuel() {
   const f = ui.fuel;
   const c = car();
   const mad = money(f.mad);
-  const price = money(f.price);
   if (!(mad > 0)) return (f.err = 'Add the amount you paid'), render();
-  if (!(price > 0)) return (f.more = true), (f.err = 'Add the diesel price under Details'), render();
   if (!isISO(f.date)) return (f.err = 'Pick a valid date'), render();
+  // The price is automatic (published pump price for that date) unless the person typed their own under Details
+  const typed = text(f.price) ? money(f.price) : 0;
+  if (text(f.price) && !(typed > 0)) return (f.more = true), (f.err = 'That price does not look right'), render();
+  const price = typed || dieselFor(f.date, f.brand, c.prices).v;
   const l = Math.round((mad / price) * 100) / 100;
   const brand = f.brand;
   const id = uid('f_');
   // A fill-up is a mileage reading too, so use the current km unless the person updated it
   addFill({ id, date: f.date, mad, l, price, brand, km: c.km });
   addRecord({ id: 'c_' + id, kind: 'Fuel', date: f.date, cost: mad, title: `Fuel · ${brand === 'TotalEnergies' ? 'Total' : brand}`, meta: `${fmt(l, 1)} L · ${price} MAD/L`, km: c.km, fillId: id });
-  saveCar({ prices: { ...(c.prices || {}), [brand]: price }, lastBrand: brand });
+  saveCar({ prices: typed ? { ...(c.prices || {}), [brand]: { v: typed, date: f.date } } : c.prices || {}, lastBrand: brand });
   closeSheet();
   toast(`Fill-up saved · ${fmt(l, 1)} L at ${brand === 'TotalEnergies' ? 'Total' : brand}`);
 }
@@ -770,9 +773,15 @@ function saveRem() {
 function saveCarForm() {
   const k = ui.carForm;
   if (!text(k.name)) return (k.err = 'Add your car name'), render();
+  if (!text(k.km)) return (k.err = 'Add the current mileage'), render();
+  const km = intOf(k.km);
+  const oilAt = text(k.oilAt) ? intOf(k.oilAt) : km;
+  if (oilAt > km) return (k.err = "Last oil change can't be above the current mileage."), render();
   const every = intOf(k.oilEvery);
   if (!every) return (k.err = 'Add the oil change interval'), render();
-  saveCar({ name: text(k.name), sub: text(k.sub), oilEvery: every });
+  const c = car();
+  saveCar({ name: text(k.name), sub: text(k.sub), oilAt, oilEvery: every });
+  if (km !== c.km) correctKm(km);
   closeSheet();
   toast('Car updated');
 }
@@ -871,15 +880,12 @@ const ACT = {
   openfuel: () => {
     const c = car();
     const brand = c.lastBrand || 'Afriquia';
-    ui.fuel = { mad: '', brand, date: todayISO(), price: c.prices?.[brand] ? String(c.prices[brand]) : '', more: false, err: '' };
+    ui.fuel = { mad: '', brand, date: todayISO(), price: '', more: false, err: '' };
     openSheet('fuel');
   },
   fuelquick: (el) => ((ui.fuel.mad = el.dataset.v), (ui.fuel.err = ''), render()),
   fuelbrand: (el) => {
-    const c = car();
     ui.fuel.brand = el.dataset.v;
-    const p = c.prices?.[el.dataset.v];
-    if (p) ui.fuel.price = String(p);
     render();
   },
   fuelmore: () => ((ui.fuel.more = !ui.fuel.more), render()),
@@ -1028,7 +1034,7 @@ const ACT = {
   // car and settings
   opencar: () => {
     const c = car();
-    ui.carForm = { name: c.name, sub: c.sub || '', oilEvery: String(c.oilEvery), err: '' };
+    ui.carForm = { name: c.name, sub: c.sub || '', km: String(c.km), oilAt: String(c.oilAt), oilEvery: String(c.oilEvery), err: '' };
     openSheet('car');
   },
   savecar: saveCarForm,

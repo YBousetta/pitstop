@@ -141,6 +141,16 @@ export function setKm(km, date = todayISO()) {
   addReading(km, date);
 }
 
+// Fix a wrong odometer entry: unlike setKm this may lower it. Readings above the new value are dropped
+// so the km-a-day estimate is not built on the wrong number.
+export function correctKm(km, date = todayISO()) {
+  const c = car();
+  if (!c) return;
+  for (const r of live(store.data.readings)) if (r.km > km) drop('readings', r.id);
+  saveCar({ km });
+  addReading(km, date);
+}
+
 export function addFix(fix) {
   return put('fixes', fix.id || uid('x_'), { done: false, fixedOn: '', cost: 0, note: '', photo: false, added: todayISO(), ...fix });
 }

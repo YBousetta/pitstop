@@ -3,6 +3,7 @@ import { esc, fmt, fdS, fd, num, intOf } from '../util.js';
 import { ic, I } from '../icons.js';
 import { JOBS, JOB, JOB_FIELDS, FUEL_BRANDS, QUICK_AMOUNTS, KM_STEPS, UNTRACKED } from '../catalog.js';
 import { sheet, seg, sw, chk, field, unitInput } from './parts.js';
+import { dieselFor } from '../fuelprices.js';
 import { whenCards } from './fixes.js';
 import { syncState, inviteCode } from '../sync.js';
 import { urlFor, typeFor } from '../files.js';
@@ -24,9 +25,11 @@ function addSheet(c, ui) {
 function fuelSheet(c, ui) {
   const f = ui.fuel;
   const mad = num(f.mad);
-  const price = num(f.price);
+  const auto = dieselFor(f.date, f.brand, c.car.prices);
+  const price = num(f.price) > 0 ? num(f.price) : auto.v;
   const litres = mad > 0 && price > 0 ? mad / price : 0;
-  const summary = `${litres ? `≈ ${fmt(litres, 1)} L · ` : ''}${f.price ? `${esc(f.price)} MAD/L · ` : ''}${f.date === c.today ? 'Today' : fdS(f.date)}`;
+  const summary = `${litres ? `≈ ${fmt(litres, 1)} L · ` : ''}${fmt(price, 2)} MAD/L · ${f.date === c.today ? 'Today' : fdS(f.date)}`;
+  const why = num(f.price) > 0 ? 'Your own price, used for this fill-up.' : auto.own ? 'The price you last entered at this station, still current.' : auto.approx ? `Earliest price we have, from ${fdS(auto.since)}. Pump prices change on the 1st and 16th.` : auto.stale ? `Last published price, from ${fdS(auto.since)}. It may have changed since.` : `National average since ${fdS(auto.since)}. Stations differ by a few cents.`;
   const on = (b) => (b ? 'background:var(--ink);color:var(--onink)' : 'background:var(--sf2);color:var(--tx)');
   return sheet(ui, 'sh-fuel', 'Add fill-up', `
     <label style="position:relative;display:block"><span class="sr">Amount paid</span><input class="inp num" value="${esc(f.mad)}" data-in="fuel" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
@@ -44,7 +47,8 @@ function fuelSheet(c, ui) {
     </button>
     ${f.more ? `<div class="g2 rowin" data-key="fuel-more" style="margin-top:-8px">
       <label class="fld">Date<input class="inp" type="date" value="${esc(f.date)}" data-in="fuel" data-k="date"></label>
-      <label class="fld">Diesel price<span style="position:relative;display:block"><input class="inp num" value="${esc(f.price)}" data-in="fuel" data-k="price" inputmode="decimal" placeholder="0.00" style="padding-right:60px;font-weight:500"><span style="position:absolute;right:12px;top:16px;font-size:13px;font-weight:500;color:var(--mu)">MAD/L</span></span></label>
+      <label class="fld">Diesel price<span style="position:relative;display:block"><input class="inp num" value="${esc(f.price)}" data-in="fuel" data-k="price" inputmode="decimal" placeholder="${fmt(auto.v, 2)}" style="padding-right:60px;font-weight:500"><span style="position:absolute;right:12px;top:16px;font-size:13px;font-weight:500;color:var(--mu)">MAD/L</span></span></label>
+      <span class="cap" style="grid-column:1/-1;margin-top:-4px">${esc(why)} Leave the price empty to use it, or type what the pump showed.</span>
     </div>` : ''}
     ${f.err ? `<span role="alert" class="err">${esc(f.err)}</span>` : ''}
     <button class="btn bp" data-act="savefuel">Save fill-up</button>`, { label: 'Add fill-up' });
@@ -179,7 +183,11 @@ function carSheet(c, ui) {
   return sheet(ui, 'sh-car', 'Your car', `
     <label class="fld">Car<input class="inp" value="${esc(k.name)}" data-in="carform" data-k="name" placeholder="e.g. Dacia Sandero"></label>
     <label class="fld">Details<input class="inp" value="${esc(k.sub)}" data-in="carform" data-k="sub" placeholder="Optional, e.g. 2019 · 1.5 dCi"></label>
-    <label class="fld">Oil change every${unitInput({ name: 'carform', k: 'oilEvery', value: k.oilEvery, unit: 'km', pad: 48, mode: 'numeric' })}</label>
+    <label class="fld">Mileage now${unitInput({ name: 'carform', k: 'km', value: k.km, unit: 'km', pad: 48, mode: 'numeric' })}</label>
+    <div class="g2">
+      <label class="fld">Last oil change at${unitInput({ name: 'carform', k: 'oilAt', value: k.oilAt, unit: 'km', pad: 44, mode: 'numeric' })}</label>
+      <label class="fld">Change every${unitInput({ name: 'carform', k: 'oilEvery', value: k.oilEvery, unit: 'km', pad: 44, mode: 'numeric' })}</label>
+    </div>
     ${k.err ? `<span role="alert" class="err">${esc(k.err)}</span>` : ''}
     <button class="btn bp" data-act="savecar">Save</button>`, { label: 'Your car' });
 }
