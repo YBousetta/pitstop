@@ -46,7 +46,7 @@ function group(c, key, title, sub, color, list, share) {
 }
 
 export function fixesView(c, ui) {
-  const typing = ui.fixText.trim().length > 0;
+  const open = ui.fixOpen || ui.fixText.trim().length > 0;
   const groups = [
     ['soon', 'Fix soon', 'Affects driving or safety', 'var(--dbar)', c.openSoon],
     ['oil', 'Next garage visit', c.oil.overdue ? 'Oil change is overdue' : `Oil change in ${c.oil.left.toLocaleString('en-US')} km`, 'var(--wbar)', c.openNext],
@@ -56,12 +56,12 @@ export function fixesView(c, ui) {
 
   return `<div data-key="fix" class="${c.navClass}" style="display:flex;flex-direction:column;gap:20px">
     ${pageTitle('Fixes')}
-    <div class="card" style="padding:4px 4px 4px 0">
+    <div class="card fixadd" data-fixadd style="padding:4px 4px 4px 0">
       <div style="display:flex;align-items:center">
         <span aria-hidden="true" style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;color:var(--mu);flex-shrink:0">${ic('plus')}</span>
-        <input class="inp" aria-label="Something that needs fixing" value="${esc(ui.fixText)}" data-in="fixtext" data-enter="addfix" placeholder="Add something to fix" style="flex-grow:1;min-width:0;background:transparent;padding-left:0;height:48px">
+        <input class="inp" aria-label="Something that needs fixing" value="${esc(ui.fixText)}" data-in="fixtext" data-enter="addfix" placeholder="Add something to fix" style="flex-grow:1;min-width:0;background:transparent;padding-left:4px;height:48px;outline:none">
       </div>
-      ${typing ? `<div class="rowin" data-key="fix-when" style="display:flex;flex-direction:column;gap:10px;padding:8px 12px 12px;border-top:1px solid var(--ln)">
+      ${open ? `<div class="rowin" data-key="fix-when" style="display:flex;flex-direction:column;gap:10px;padding:8px 12px 12px;border-top:1px solid var(--ln)">
         <span class="lbl" style="padding:8px 0 0">When should it be fixed?</span>
         ${whenCards(ui.fixWhen, c.oil.due, 'fixwhen')}
         <button class="btn bp" data-act="addfix">Add to list</button>
@@ -85,7 +85,7 @@ export function fixesView(c, ui) {
         ${c.done.map((f, i) => `<div class="row" style="padding:4px 12px 4px 4px;gap:4px;border-top:${i ? '1px solid var(--ln)' : '0'}">
           <button class="hit44" data-act="reopenfix" data-id="${esc(f.id)}" aria-label="Move ${esc(f.t)} back to the list"><span style="width:22px;height:22px;background:var(--okd);display:flex;align-items:center;justify-content:center">${ic('check2', { size: 13, sw: 2, extra: 'style="color:var(--onink)"' })}</span></button>
           <button data-act="openfix" data-id="${esc(f.id)}" style="flex-grow:1;min-width:0;min-height:52px;border:0;background:transparent;display:flex;align-items:center;gap:10px;text-align:left;padding:0">
-            <span class="col grow" style="gap:2px;min-width:0"><span style="font-size:16px;color:var(--mu)">${esc(f.t)}</span><span class="cap">Fixed ${f.fixedOn === c.today ? 'today' : f.fixedOn ? esc(fdS(f.fixedOn)) : 'earlier'}${f.cost ? ` · ${f.cost.toLocaleString('en-US')} MAD` : ''}</span></span>
+            <span class="col grow" style="gap:2px;min-width:0"><span style="font-size:16px;color:var(--mu);text-decoration:line-through;text-decoration-color:var(--dash)">${esc(f.t)}</span><span class="cap">Fixed ${f.fixedOn === c.today ? 'today' : f.fixedOn ? esc(fdS(f.fixedOn)) : 'earlier'}${f.cost ? ` · ${f.cost.toLocaleString('en-US')} MAD` : ''}</span></span>
           </button>
         </div>`).join('')}
       </div>` : ''}

@@ -63,6 +63,8 @@ export function derive(ui, today = todayISO()) {
   c.year = Number(today.slice(0, 4));
   c.costs = costTotals(allRecords, c.year);
   c.costsPrev = costTotals(allRecords, c.year - 1);
+  // Only years with something logged, newest first (always the current year)
+  c.years = [...new Set([String(c.year), ...allRecords.map((r) => r.date.slice(0, 4))])].sort().reverse();
 
   // Papers: the four default ones, then whatever the person added
   const stored = Object.fromEntries(docs().map((d) => [d.id, d]));

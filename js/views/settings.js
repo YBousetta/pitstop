@@ -78,7 +78,7 @@ export function papersView(c) {
     return `<div class="row" style="padding:12px 16px 12px 12px;gap:12px;border-top:${i ? '1px solid var(--ln)' : '0'}">
       ${has
         ? `<button data-act="viewdoc" data-id="${esc(d.id)}" aria-label="View the ${esc(d.n)} scan" style="width:36px;height:48px;flex-shrink:0;border:0;padding:${d.isImage && urlFor('doc:' + d.id) ? 0 : '7px 6px'};background:#FFFFFF;box-shadow:0 0 0 1px var(--ln),0 1px 3px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:3px;position:relative;overflow:hidden">${thumb}</button>`
-        : `<span aria-hidden="true" style="width:36px;height:48px;flex-shrink:0;border:1.5px dashed var(--dash);display:flex;align-items:center;justify-content:center;color:var(--mu)">${ic('upload', { size: 16 })}</span>`}
+        : `<span aria-hidden="true" style="width:36px;height:48px;flex-shrink:0;background:var(--sf2);display:flex;align-items:center;justify-content:center;color:var(--mu)">${ic('upload', { size: 16 })}</span>`}
       <span class="col grow"><span style="font-weight:500">${esc(d.n)}</span><span class="cap ell">${esc(d.s)}</span></span>
       ${has
         ? `<button class="bsm bs" data-act="viewdoc" data-id="${esc(d.id)}" aria-label="View the ${esc(d.n)} scan">View</button>`
@@ -92,7 +92,7 @@ export function papersView(c) {
       <div class="list">${c.docDefs.map(doc).join('')}</div>
       <span class="cap" style="padding:0 4px">PDF or image, from your scanner app or Files. Scans stay on this phone.</span>
     </div>
-    <label class="btn bdash" style="cursor:pointer">${ic('plus', { size: 16 })}Add another paper<input class="file" type="file" accept="application/pdf,image/*" aria-label="Upload another paper" data-file="uploadother"></label>
+    <label class="btn bp" style="cursor:pointer">${ic('plus', { size: 16 })}Add another paper<input class="file" type="file" accept="application/pdf,image/*" aria-label="Upload another paper" data-file="uploadother"></label>
   </div>`;
 }
 

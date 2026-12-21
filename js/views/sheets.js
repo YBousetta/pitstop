@@ -14,7 +14,6 @@ function addSheet(c, ui) {
     ['openfuel', 'fuel', 'Fill-up', 'Amount paid and station'],
     ['openlog', 'wrench', 'Service', 'Oil change, filters, brakes, repairs'],
     ['openpay', 'shield', 'Payment', 'Insurance, vignette, visite technique'],
-    ['addfixmode', 'alert', 'Fix', 'A noise or broken part for the garage'],
     ['go-glovebox', 'doc', 'Document', 'Scan of your carte grise or insurance'],
   ];
   return sheet(ui, 'sh-add', 'Add', `<div style="background:var(--sf2);overflow:hidden">

@@ -2,12 +2,13 @@
 import { esc, fmt, MONTHS_LONG, parseISO } from '../util.js';
 import { ic } from '../icons.js';
 import { COST_CATS } from '../catalog.js';
+import { costTotals } from '../predict.js';
 import { seg } from './parts.js';
 
 const KIND_ICON = { Fuel: 'fuel', Yearly: 'shield', Service: 'wrench', Repairs: 'alert' };
 
 export function costsView(c, ui) {
-  const years = [String(c.year), String(c.year - 1)];
+  const years = c.years;
   const t = c.costs;
   const shown = c.records.filter((r) => r.date.slice(0, 4) === ui.year && (ui.hf === 'All' || r.kind === ui.hf));
   const groups = [];
@@ -17,13 +18,12 @@ export function costsView(c, ui) {
     if (!g) groups.push((g = { title, rows: [] }));
     g.rows.push(r);
   }
-  const yearTotal = ui.year === String(c.year) ? t.total : c.costsPrev.total;
-  const by = ui.year === String(c.year) ? t.by : c.costsPrev.by;
+  const { total: yearTotal, by } = costTotals(c.records, ui.year);
 
   return `<div data-key="spending" class="${c.navClass}" style="display:flex;flex-direction:column;gap:16px">
     <div style="display:flex;align-items:center;justify-content:space-between;padding-top:8px">
       <h1 class="h1">Costs</h1>
-      ${seg(years.map((y) => [y, y]), ui.year, 'year', 'Year', 'width:132px')}
+      ${years.length > 1 ? seg(years.map((y) => [y, y]), ui.year, 'year', 'Year', `width:${66 * years.length}px`) : ''}
     </div>
     <div class="card" style="padding:20px;display:flex;flex-direction:column;gap:16px">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">

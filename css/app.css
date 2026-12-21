@@ -94,7 +94,6 @@ noscript { display: block; padding: 24px; color: var(--tx); }
 .bp { background: var(--ac); color: var(--onac); }
 .bs { background: var(--sf2); color: var(--tx); }
 .bd { background: var(--sf2); color: var(--df); }
-.bdash { background: transparent; border: 1.5px dashed var(--dash); color: var(--tx); }
 .link { height: 44px; border: 0; background: transparent; padding: 0 4px; font-size: 15px; font-weight: 500; color: var(--t2); }
 .back { align-self: flex-start; height: 44px; border: 0; background: transparent; padding: 0 8px 0 0; margin-left: -8px; display: flex; align-items: center; gap: 2px; font-size: 17px; color: var(--tx); }
 .ibtn { width: 40px; height: 40px; border: 0; background: var(--sf); box-shadow: var(--sh); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -186,13 +185,16 @@ input[type=date].inp::-webkit-date-and-time-value { text-align: left; }
 .pp-t { font-family: -apple-system, "SF Pro Display", "SF Pro Text", Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .pp-num { font-size: 21px; font-weight: 600; letter-spacing: -.4px; }
 .pp-unit { font-size: 8.6px; font-weight: 600; letter-spacing: .6px; }
-.pp-on { animation: pp-on .6s linear .1s backwards; } @keyframes pp-on { 0% { opacity: 0; } 18% { opacity: .85; } 28% { opacity: .1; } 44% { opacity: 1; } 54% { opacity: .55; } 70%, 100% { opacity: 1; } }
-.pp-roll { animation: pp-roll .7s var(--ease) .65s backwards; }
-.pp-u { animation: pp-fade .4s var(--ease) .9s backwards; }
-.pp-bar { transform-box: fill-box; transform-origin: 0 50%; animation: pp-bar .9s var(--ease) .95s backwards; transition: width .9s var(--ease); }
-@keyframes pp-roll { from { transform: translateY(18px); opacity: 0; } }
-@keyframes pp-fade { from { opacity: 0; } }
-@keyframes pp-bar { from { transform: scaleX(0); } }
+/* Illustrations loop: each is one timeline whose last frame equals its first, so the repeat has no jump. */
+.pp-on { animation: pp-on 7s linear infinite; }
+.pp-roll { animation: pp-roll 7s var(--ease) infinite; }
+.pp-u { animation: pp-fade 7s var(--ease) infinite; }
+.pp-bar { transform-box: fill-box; transform-origin: 0 50%; animation: pp-bar 7s var(--ease) infinite; transition: width .9s var(--ease); }
+/* power on with a flicker, digits roll up, unit and fuel bar fill, hold, then reverse and fade */
+@keyframes pp-on { 0% { opacity: 0; } 2.6% { opacity: .85; } 4% { opacity: .1; } 6.3% { opacity: 1; } 7.7% { opacity: .55; } 10% { opacity: 1; } 88% { opacity: 1; } 97%, 100% { opacity: 0; } }
+@keyframes pp-roll { 0%, 9% { transform: translateY(18px); opacity: 0; } 19%, 88% { transform: translateY(0); opacity: 1; } 96%, 100% { transform: translateY(18px); opacity: 0; } }
+@keyframes pp-fade { 0%, 12% { opacity: 0; } 18%, 88% { opacity: 1; } 95%, 100% { opacity: 0; } }
+@keyframes pp-bar { 0%, 13% { transform: scaleX(0); } 26%, 86% { transform: scaleX(1); } 97%, 100% { transform: scaleX(0); } }
 
 /* speed gauge illustration */
 .gg { display: block; width: 96px; height: 104px; overflow: visible; --gg-needle: #E07A45; }
@@ -204,22 +206,29 @@ input[type=date].inp::-webkit-date-and-time-value { text-align: left; }
 .gg-arc { fill: none; stroke: #E07A45; stroke-width: 2.4; stroke-opacity: .55; }
 .gg-lab { font-size: 11px; font-weight: 600; fill: #a6a6ab; text-anchor: middle; }
 .gg-n { fill: var(--gg-needle, #E07A45); }
-.gg-needle { transform-box: view-box; transform-origin: 96px 100px; animation: gg-sweep 1.9s .2s backwards; transition: transform .9s var(--ease); }
-@keyframes gg-sweep { 0% { transform: rotate(-120deg); animation-timing-function: cubic-bezier(.45, 0, .4, 1); } 42% { transform: rotate(120deg); animation-timing-function: cubic-bezier(.32, .72, 0, 1); } 100% { transform: var(--gg-to); } }
-.gg-arc { animation: gg-flare 1.9s .2s both; } @keyframes gg-flare { 0%, 22% { stroke-opacity: .55; } 42% { stroke-opacity: 1; stroke-width: 4; } 70%, 100% { stroke-opacity: .55; stroke-width: 2.4; } }
-.gg-ticks { animation: gg-lit 1.9s .2s both; } @keyframes gg-lit { 0% { opacity: .35; } 40% { opacity: 1; } 100% { opacity: 1; } }
+.gg-needle { transform-box: view-box; transform-origin: 96px 100px; animation: gg-sweep 8s infinite; }
+/* rests, sweeps to the top, settles on today's reading, holds, then drops back to rest */
+@keyframes gg-sweep { 0%, 3% { transform: rotate(-120deg); animation-timing-function: cubic-bezier(.45, 0, .4, 1); } 23% { transform: rotate(120deg); animation-timing-function: cubic-bezier(.32, .72, 0, 1); } 41%, 85% { transform: var(--gg-to); animation-timing-function: cubic-bezier(.45, 0, .55, 1); } 100% { transform: rotate(-120deg); } }
+.gg-arc { animation: gg-flare 8s infinite; } @keyframes gg-flare { 0%, 10% { stroke-opacity: .55; stroke-width: 2.4; } 23% { stroke-opacity: 1; stroke-width: 4; } 44%, 85% { stroke-opacity: .55; stroke-width: 2.4; } 100% { stroke-opacity: .55; stroke-width: 2.4; } }
+.gg-ticks { animation: gg-lit 8s infinite; } @keyframes gg-lit { 0%, 3% { opacity: .35; } 20%, 85% { opacity: 1; } 100% { opacity: .35; } }
 
 /* oil jug illustration */
 .oj { display: block; width: 96px; height: 104px; overflow: visible; }
 .oj-t { font-family: -apple-system, "SF Pro Display", "SF Pro Text", Inter, system-ui, sans-serif; }
-.oj-drop { opacity: 0; animation: oj-drop .55s cubic-bezier(.55, 0, 1, .45) .15s; } @keyframes oj-drop { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 85% { opacity: 1; } 100% { opacity: 0; transform: translateY(104px); } }
-.oj-liq { transform-box: view-box; transform-origin: 53px 178px; animation: oj-fill 1.25s .6s backwards; } @keyframes oj-fill { 0% { transform: scaleY(0); animation-timing-function: cubic-bezier(.32, .72, 0, 1); } 62% { transform: scaleY(1.1); } 80% { transform: scaleY(.97); } 100% { transform: scaleY(1); } }
-.oj-surf { transform-box: fill-box; transform-origin: center; animation: oj-slosh 1s var(--ease) 1.2s backwards; } @keyframes oj-slosh { 0% { transform: skewY(-9deg); } 30% { transform: skewY(6deg); } 55% { transform: skewY(-3deg); } 80% { transform: skewY(1deg); } 100% { transform: skewY(0); } }
+.oj-drop { opacity: 0; animation: oj-drop 8s linear infinite; }
+/* a drop falls, the oil rises and sloshes, holds, then drains so it can fill again */
+@keyframes oj-drop { 0%, 2% { opacity: 0; transform: translateY(0); animation-timing-function: cubic-bezier(.55, 0, 1, .45); } 3% { opacity: 1; } 8.5% { opacity: 1; } 9.5% { opacity: 0; transform: translateY(104px); } 9.6%, 100% { opacity: 0; transform: translateY(0); } }
+.oj-liq { transform-box: view-box; transform-origin: 53px 178px; animation: oj-fill 8s infinite; }
+@keyframes oj-fill { 0%, 6% { transform: scaleY(0); animation-timing-function: cubic-bezier(.32, .72, 0, 1); } 16% { transform: scaleY(1.1); animation-timing-function: ease-in-out; } 19.5% { transform: scaleY(.97); } 22%, 84% { transform: scaleY(1); animation-timing-function: cubic-bezier(.5, 0, .75, 0); } 98%, 100% { transform: scaleY(0); } }
+.oj-surf { transform-box: fill-box; transform-origin: center; animation: oj-slosh 8s var(--ease) infinite; }
+@keyframes oj-slosh { 0%, 13% { transform: skewY(-9deg); } 17% { transform: skewY(6deg); } 21% { transform: skewY(-3deg); } 25% { transform: skewY(1deg); } 28%, 88% { transform: skewY(0); } 100% { transform: skewY(-9deg); } }
 .oj-liq rect { transition: y .9s var(--ease), height .9s var(--ease), fill .25s var(--ease); }
 
 /* payment type illustrations */
-.pi { display: block; overflow: visible; transform-origin: 50% 60%; animation: pi-pop .4s var(--ease) backwards; }
+.pi { display: block; overflow: visible; transform-origin: 50% 60%; animation: pi-pop .4s var(--ease) backwards, pi-float 4s ease-in-out .4s infinite; }
 @keyframes pi-pop { from { transform: scale(.85); opacity: 0; } }
+@keyframes pi-float { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-2.5px) rotate(-2deg); } }
+.pi-vig { animation-delay: 0s, 1s; } .pi-vt { animation-delay: 0s, 2s; } .pi-oth { animation-delay: 0s, 3s; }
 
 @media (prefers-reduced-motion: reduce) {
   .odo-col, .nav-tab, .nav-push, .nav-pop, .nav-modal, .fade, .sheet, .pop, .rowin, .scrim.out, .scrim.out .sh { animation: none; }

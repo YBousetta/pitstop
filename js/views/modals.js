@@ -28,11 +28,8 @@ export function logModal(c, ui) {
     ${head('Log a service')}
     <div class="mbody">
       <span class="lbl">What was done</span>
-      ${!ready ? `<button class="card" data-act="openpicker" style="border:1.5px dashed var(--dash);box-shadow:none;background:transparent;padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;width:100%">
-        <span style="width:44px;height:44px;background:var(--ink);color:var(--onink);display:flex;align-items:center;justify-content:center">${I.plus(20, 2)}</span>
-        <span style="font-size:16px;font-weight:500">Add what was done</span>
-        <span class="cap">Oil change, filters, brakes, tires and more</span>
-      </button>` : `<div class="list">
+      ${!ready ? `<button class="btn bp" data-act="openpicker">${I.plus(18, 2)}Add what was done</button>
+      <span class="cap" style="padding:0 4px">Oil change, filters, brakes, tires and more</span>` : `<div class="list">
         ${s.order.map((id, i) => {
           const d = s.data[id];
           const sm = jobSummary(id, d);

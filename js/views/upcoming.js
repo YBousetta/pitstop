@@ -24,6 +24,6 @@ export function upcomingView(c) {
         </button>`).join('')}
       </div>
     </div>`).join('')}
-    <button class="btn bdash" data-act="openpick">${I.plus(16, 2)}Track a part</button>
+    <button class="btn bp" data-act="openpick">${I.plus(16, 2)}Track a part</button>
   </div>`;
 }

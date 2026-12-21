@@ -39,7 +39,7 @@ const blankScan = () => ({ mode: 'idle', text: '', err: '', codes: [], readings:
 const ui = {
   screen: 'home', prev: null, nav: 'tab', screenNav: '',
   sheet: null, closing: false, modal: null, mclosing: false,
-  fixText: '', fixWhen: 'any', showDone: false,
+  fixText: '', fixWhen: 'any', fixOpen: false, showDone: true,
   year: String(new Date().getFullYear()), hf: 'All',
   svc: null, pay: null, fuel: null, km: null, setup: null, rem: null, carForm: null,
   jobQuery: '', pickSel: {}, fxCost: '', fxDel: false, docDel: false,
@@ -51,7 +51,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '8';
+const BUILD = '9';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -169,6 +169,7 @@ function render() {
     return;
   }
   const c = derive(ui);
+  if (c.years && !c.years.includes(ui.year)) ui.year = String(c.year);
   let html = '<div class="status"></div>';
   if (!c.car) {
     html += welcomeModal(c, ui);
@@ -297,6 +298,7 @@ function go(to, nav = 'tab') {
   ui.screenNav = nav === 'push' || nav === 'pop' ? '' : navClassFor(nav);
   ui.sheet = null;
   ui.closing = false;
+  ui.fixOpen = false;
   if (nav === 'push') {
     try {
       history.pushState({ pitstop: 1 }, '');
@@ -864,11 +866,6 @@ const ACT = {
   openlog: () => openLog(),
   logoil: () => openLog('oil'),
   openpay: (el) => openPay(el?.dataset?.v || 'ins'),
-  addfixmode: () => {
-    ui.sheet = null;
-    go('fix', 'tab');
-    setTimeout(() => root.querySelector('[data-in="fixtext"]')?.focus(), 350);
-  },
 
   // fuel and km
   openfuel: () => {
@@ -898,6 +895,8 @@ const ACT = {
     addFix({ t, when: ui.fixWhen });
     ui.fixText = '';
     ui.fixWhen = 'any';
+    ui.fixOpen = false;
+    document.activeElement?.blur?.();
     toast('Added to your fix list');
   },
   fixwhen: (el) => ((ui.fixWhen = el.dataset.v), render()),
@@ -1259,6 +1258,19 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (ui.sheet) closeSheet();
   else if (ui.modal) closeModal();
+});
+
+root.addEventListener('focusin', (e) => {
+  if (e.target.matches?.('[data-in="fixtext"]') && !ui.fixOpen) {
+    ui.fixOpen = true;
+    render();
+  }
+});
+document.addEventListener('pointerdown', (e) => {
+  if (ui.fixOpen && !text(ui.fixText) && !e.target.closest?.('[data-fixadd]')) {
+    ui.fixOpen = false;
+    render();
+  }
 });
 
 let lp = null;
