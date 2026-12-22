@@ -49,7 +49,6 @@ export function logModal(c, ui) {
     ${head(title, edit ? delBtn('delsvc') : rcptBtn('svc', s.rcptDone))}
     <div class="mbody">
       ${s.fromDraft ? draftLine() : ''}
-      ${!ready ? `<button class="btn bp" data-key="what" data-act="openpicker" style="min-height:88px;height:88px">${I.plus(18, 2)}What was done</button>` : ''}
       ${oil ? oilBlock(s) : ''}
       ${ready ? `<div class="list" data-key="jobs">
         ${others.map((id) => {

@@ -60,7 +60,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '13';
+const BUILD = '14';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -490,7 +490,7 @@ function openModal(kind) {
 }
 function closeModal() {
   if (!ui.modal || ui.mclosing) return;
-  ui.sheet = null;
+  if (!ui.closing) ui.sheet = null; // a sheet already on its way out finishes its own slide
   ui.mclosing = true;
   render();
   setTimeout(() => {
@@ -591,9 +591,16 @@ function keep(kind) {
 // Closing by hand (X, tap outside, Escape). Saving and deleting close without keeping anything.
 function dismissSheet() {
   if (!ui.sheet || ui.closing) return;
-  const kept = ui.sheet.type === 'fuel' && keep('fuel');
+  // Leaving the job list with no job picked leaves the service too.
+  const empty = ui.sheet.type === 'jobs' && !ui.svc.order.length;
+  if (empty && ui.modal) {
+    closeSheet();
+    return dismissModal();
+  }
+  const kind = empty ? 'log' : ui.sheet.type === 'fuel' ? 'fuel' : null;
+  const kept = kind && keep(kind);
   closeSheet();
-  if (kept) toast('Unfinished fill-up kept under Add');
+  if (kept) toast(kind === 'log' ? 'Unfinished service kept under Add' : 'Unfinished fill-up kept under Add');
 }
 function dismissModal() {
   if (!ui.modal || ui.mclosing) return;
@@ -615,20 +622,24 @@ function openLog(first) {
   const draft = store.device.drafts?.log;
   if (draft && (first !== 'oil' || draft.data.oil)) {
     ui.svc = fromDraft('log', emptyForm());
-    return openModal('log');
+    return ui.svc.order.length ? openModal('log') : openPicker();
   }
   if (first === 'oil') {
     ui.svc = oilForm(oilState(car(), allRecords()).type);
     return openModal('log');
   }
   ui.svc = emptyForm();
-  openModal('log');
   openPicker();
 }
 function openPicker() {
   ui.jobQuery = '';
   ui.pickSel = {};
   openSheet('jobs');
+}
+// The form opens once there's a job to put in it; until then the list stands alone.
+function leavePicker() {
+  if (!ui.modal) Object.assign(ui, { modal: 'log', nav: 'modal', mclosing: false });
+  closeSheet();
 }
 function openPay(type) {
   const draft = store.device.drafts?.pay;
@@ -1152,9 +1163,9 @@ const ACT = {
     if (!ids.length) return;
     ids.forEach((id) => toggleJob(ui.svc, id));
     ui.pickSel = {};
-    closeSheet();
+    leavePicker();
   },
-  pickoil: (el) => (setOilType(ui.svc, el.dataset.v), closeSheet()),
+  pickoil: (el) => (setOilType(ui.svc, el.dataset.v), leavePicker()),
   oiltype: (el) => (setOilType(ui.svc, el.dataset.v), render()),
   filter: (el) => (toggleJob(ui.svc, el.dataset.id), render()),
   samelast: () => {
@@ -1179,7 +1190,7 @@ const ACT = {
       t: 'Remove this job?',
       sub: JOB[id].n,
       yes: 'Remove',
-      go: () => closeSheet(() => (toggleJob(ui.svc, id), render())),
+      go: () => closeSheet(() => (toggleJob(ui.svc, id), ui.svc.order.length ? render() : openPicker())),
     });
   },
   tickfix: (el) => ((ui.svc.ticks[el.dataset.id] = !ui.svc.ticks[el.dataset.id]), render()),
