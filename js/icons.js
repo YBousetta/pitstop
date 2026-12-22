@@ -38,6 +38,7 @@ const P = {
   snap: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/>',
   pencil: '<path d="M4 20v-4L16 4l4 4L8 20z"/>',
   clock: '<path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 3"/>',
+  drop: '<path d="M12 3c3.4 4 6 7.2 6 10.6a6 6 0 0 1-12 0C6 10.2 8.6 7 12 3z M9.4 14.4a2.8 2.8 0 0 0 2 2.4"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 

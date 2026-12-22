@@ -2,7 +2,7 @@
 // Every record carries `updatedAt`; per record, the newer copy wins.
 // Deletions are tombstones (`deleted: true`), so they merge like edits.
 
-export const COLLECTIONS = ['meta', 'fixes', 'fills', 'records', 'readings', 'parts', 'docs', 'scans'];
+export const COLLECTIONS = ['meta', 'fixes', 'fills', 'records', 'readings', 'parts', 'docs', 'scans', 'services'];
 
 export function emptyData() {
   const d = { schema: 1 };

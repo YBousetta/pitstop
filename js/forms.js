@@ -2,9 +2,9 @@
 // No DOM here, so every save can be tested on its own.
 import {
   store, car as getCar, records, parts as allParts, readings, saveCar, setKm, patchFix, addFill, removeFill, addRecord,
-  replaceRecord, removeRecord, removeReading, savePart, transaction,
+  replaceRecord, removeRecord, removeReading, savePart, removePart, services, saveService, removeService, transaction,
 } from './store.js';
-import { JOB, PAY_FIELDS } from './catalog.js';
+import { JOB, JOBS, PAY_FIELDS } from './catalog.js';
 import { asVisit, oilOrder, visitTitle, visitKind, entryTitle, OIL_PARTS } from './visits.js';
 import { dieselFor } from './fuelprices.js';
 import { num, intOf, isISO, todayISO, uid, slug, fmt } from './util.js';
@@ -111,7 +111,8 @@ function setReminders(s, km, old) {
       continue;
     }
     const name = id === 'tires' ? 'Tires' : JOB[id].n;
-    const pid = slug(name);
+    // own services are keyed by their id: a name in Arabic or with accents has no usable slug
+    const pid = JOB[id].custom ? id : slug(name);
     const cur = allParts().find((p) => p.id === pid);
     const inOil = isOil(s) && OIL_PARTS.includes(id); // the oil change has its own reminder
     if (!inOil && d.remOn && every) {
@@ -255,6 +256,64 @@ export function saveFill(f) {
   return { id: 'c_' + id, undo, l, brand: f.brand };
 }
 
+// ---------------------------------------------------------------- car wash
+
+export function washForm() {
+  const last = records().find((r) => r.kind === 'Wash');
+  return { editId: null, type: last?.wash || 'ext', mad: '', date: todayISO(), err: '' };
+}
+export function editWashForm(id) {
+  const r = find(id);
+  if (!r || r.kind !== 'Wash') return null;
+  return { editId: id, type: r.wash || 'ext', mad: r.cost ? String(r.cost) : '', date: r.date, err: '' };
+}
+export function saveWash(w) {
+  if (!isISO(w.date)) return fail('Pick a valid date');
+  const old = w.editId ? find(w.editId) : null;
+  const id = w.editId || uid('c_');
+  const undo = transaction(() =>
+    replaceRecord({ id, kind: 'Wash', date: w.date, cost: money(w.mad), title: 'Car wash', wash: w.type, createdAt: old?.createdAt || Date.now() }),
+  );
+  return { id, undo };
+}
+
+// ---------------------------------------------------------------- own services
+
+export function serviceForm(id, name = '') {
+  const s = id ? store.data.services[id] : null;
+  if (!s) return { id: null, n: name.trim(), remOn: false, every: '', unit: 'months', err: '' };
+  return { id, n: s.n, remOn: !!s.remOn, every: s.every ? String(s.every) : '', unit: s.unit || 'months', err: '' };
+}
+
+const BUILT_IN = () => [...JOBS.flatMap((g) => g[1].map((j) => j[1])), 'Tires', 'Timing belt'];
+
+// Adds or changes one of the person's services. Its reminder, if one is running, follows the change.
+export function saveOwnService(f) {
+  const n = text(f.n);
+  const every = intOf(f.every);
+  if (!n) return fail('Add a name');
+  const low = n.toLowerCase();
+  if (low === 'car wash') return fail('Car wash is in the Add menu');
+  if ([...BUILT_IN(), ...services().filter((s) => s.id !== f.id).map((s) => s.n)].some((x) => x.toLowerCase() === low)) return fail(`You already have ${n}`);
+  if (f.remOn && !every) return fail('Add how often');
+  const id = f.id || uid('m_');
+  const undo = transaction(() => {
+    saveService({ id, n, remOn: f.remOn, every, unit: f.unit, at: store.data.services[id]?.at || Date.now() });
+    const part = allParts().find((p) => p.id === id);
+    if (!part) return;
+    if (!f.remOn) removePart(id);
+    else savePart({ ...part, n, everyKm: f.unit === 'km' ? every : 0, everyMonths: f.unit === 'months' ? every : 0 });
+  });
+  return { id, undo };
+}
+
+export function deleteOwnService(id) {
+  return transaction(() => {
+    removeService(id);
+    if (allParts().some((p) => p.id === id)) removePart(id);
+  });
+}
+
 // ---------------------------------------------------------------- delete
 
 // An entry from an earlier build that set the saved "last oil change": fall back to the one before it.
@@ -282,7 +341,7 @@ export function deleteEntry(id) {
 // What the delete question says about an entry.
 export function deleteText(r) {
   const oil = !!asVisit(r)?.oil;
-  const what = r.kind === 'Fuel' ? 'fill-up' : r.kind === 'Yearly' ? 'payment' : oil ? 'oil change' : 'service';
+  const what = r.kind === 'Fuel' ? 'fill-up' : r.kind === 'Yearly' ? 'payment' : r.kind === 'Wash' ? 'car wash' : oil ? 'oil change' : 'service';
   const title = entryTitle(r);
-  return { what, title, lead: r.kind === 'Fuel' || oil ? '' : title };
+  return { what, title, lead: r.kind === 'Fuel' || r.kind === 'Wash' || oil ? '' : title };
 }

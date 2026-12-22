@@ -1,6 +1,7 @@
 // The numbers behind the screens. Pure functions: easy to test, no DOM.
+import { WASH_EVERY } from './catalog.js';
 import { addDays, addMonths, daysBetween, fd, fMonthYear, fmt, intOf, parseISO, toISO } from './util.js';
-import { OIL_KM, lastOil, otherType } from './visits.js';
+import { OIL_KM, costCat, lastOil, otherType } from './visits.js';
 
 export const LEAD_DAYS = { '1 week': 7, '2 weeks': 14, '30 days': 30 };
 export const leadDays = (lead) => LEAD_DAYS[lead] || 30;
@@ -63,6 +64,28 @@ export function whenIn(km, perDay) {
   return weeks <= 1 ? `${days} ${days === 1 ? 'day' : 'days'}` : `${weeks} weeks`;
 }
 
+// ---------- car wash ----------
+
+export const washDueDate = (date, every) => (every === '2w' ? addDays(date, 14) : addMonths(date, every === '2m' ? 2 : 1));
+
+// Where the car stands: dusty by default, foamy on the day of a wash, muddy when late.
+export function washState(car, records, today) {
+  const on = car.washOn !== false;
+  const every = WASH_EVERY.some((e) => e[0] === car.washEvery) ? car.washEvery : '1m';
+  const everyText = WASH_EVERY.find((e) => e[0] === every)[2];
+  const last = records.filter((r) => r.kind === 'Wash').reduce((a, r) => (!a || r.date > a.date ? r : a), null);
+  if (!last) return { on, every, everyText, last: null, due: '', age: 0, left: 0, late: false, now: false, dirt: 0.6, foam: false };
+  const due = washDueDate(last.date, every);
+  const age = Math.max(0, daysBetween(last.date, today));
+  const left = daysBetween(today, due);
+  const late = on && left < 0;
+  const span = Math.max(1, daysBetween(last.date, due));
+  const dirt = age === 0 ? 0 : late ? 1 : 0.2 + 0.6 * Math.min(1, age / span);
+  return { on, every, everyText, last, due, age, left, late, now: on && left <= 0, dirt, foam: age === 0 };
+}
+
+export const inDays = (n) => (n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} late` : n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+
 // ---------- yearly papers ----------
 
 // Vignette is due by 31 Jan. A payment made from 1 Nov to 31 Jan covers that year.
@@ -100,7 +123,7 @@ export function parseEvery(text) {
 export function everyLabel({ km, months }) {
   const parts = [];
   if (km) parts.push(`${fmt(km)} km`);
-  if (months) parts.push(months % 12 === 0 ? `${months / 12} ${months === 12 ? 'year' : 'years'}` : `${months} months`);
+  if (months) parts.push(months % 12 === 0 ? `${months / 12} ${months === 12 ? 'year' : 'years'}` : `${months} ${months === 1 ? 'month' : 'months'}`);
   return parts.join(' or ');
 }
 
@@ -146,7 +169,7 @@ function kmRow(base, dueKm, km, win) {
 const infoRow = (base) => ({ ...base, tone: 'info', group: 'info', r: base.rInfo, v: 'Add', dot: DOT.info, vc: 'var(--ac)' });
 
 // Every reminder the app can show, in one list. `group` is soon | info | later.
-export function buildReminders({ car, parts = [], records = [], today, lead = '30 days', leadKm = '1,500 km' }) {
+export function buildReminders({ car, parts = [], records = [], today, lead = '30 days', leadKm = '1,500 km', perDay = 0 }) {
   if (!car) return [];
   const win = leadDays(lead);
   const winKm = leadKmN(leadKm);
@@ -164,6 +187,14 @@ export function buildReminders({ car, parts = [], records = [], today, lead = '3
   rows.push({
     id: 'oil-next', kind: 'oil', n: `Oil change, ${o.lastType}`, r: `At ${fmt(o.due + OIL_KM)} km`, tone: 'ok', group: 'later',
     v: `in ${fmt(o.due + OIL_KM - car.km)} km`, dot: DOT.ok, vc: 'var(--mu)',
+  });
+
+  const w = washState(car, records, today);
+  const washSoon = w.on && !!w.last && w.left <= win;
+  rows.push({
+    id: 'wash', kind: 'wash', n: 'Car wash', r: w.on ? `Every ${w.everyText}` : 'Reminder off',
+    v: !w.on ? 'Off' : w.last ? inDays(w.left) : 'Not yet', tone: washSoon ? 'soon' : 'ok', group: washSoon ? 'soon' : 'later',
+    dot: washSoon ? DOT.soon : DOT.ok, vc: washSoon ? 'var(--tx)' : 'var(--mu)', date: w.due, days: washSoon ? w.left : undefined,
   });
 
   const vg = nextVignette(today, records);
@@ -188,7 +219,8 @@ export function buildReminders({ car, parts = [], records = [], today, lead = '3
   );
 
   for (const p of parts) {
-    const base = { id: p.id, kind: 'part', n: p.n, r: `Every ${p.label || everyLabel({ km: p.everyKm, months: p.everyMonths })}`.trim(), part: p };
+    const every = p.label || everyLabel({ km: p.everyKm, months: p.everyMonths });
+    const base = { id: p.id, kind: 'part', n: p.n, r: `Every ${every.replace(/^1 (month|year)$/, '$1')}`.trim(), part: p };
     const cands = [];
     if (p.everyKm && p.lastKm != null) cands.push(kmRow(base, p.lastKm + p.everyKm, car.km, winKm));
     if (p.everyMonths && p.lastDate) cands.push(dateRow(base, addMonths(p.lastDate, p.everyMonths), today, win));
@@ -200,7 +232,14 @@ export function buildReminders({ car, parts = [], records = [], today, lead = '3
       rows.push(cands[0]);
     }
   }
-  return rows;
+  // Due soon, the nearest first: distances are turned into days with the daily average.
+  const daysOf = (r) => {
+    if (r.id === 'oil') return o.overdue ? -999 : o.left / (perDay || 40);
+    if (r.days != null) return r.days;
+    if (r.date) return daysBetween(today, r.date);
+    return r.dueKm != null ? (r.dueKm - car.km) / (perDay || 40) : 0;
+  };
+  return [...rows.filter((r) => r.group === 'soon').sort((a, b) => daysOf(a) - daysOf(b)), ...rows.filter((r) => r.group !== 'soon')];
 }
 
 // Setup banner text for reminders that still need information.
@@ -220,8 +259,8 @@ export function needsText(rows) {
 
 export function costTotals(records, year) {
   const inYear = records.filter((r) => r.date.slice(0, 4) === String(year));
-  const by = { Fuel: 0, Service: 0, Repairs: 0, Yearly: 0 };
-  for (const r of inYear) by[r.kind] = (by[r.kind] || 0) + (r.cost || 0);
+  const by = { Fuel: 0, Service: 0, Repairs: 0, Wash: 0, Yearly: 0, Other: 0 };
+  for (const r of inYear) by[costCat(r)] = (by[costCat(r)] || 0) + (r.cost || 0);
   const total = Object.values(by).reduce((a, b) => a + b, 0);
   return { by, total, count: inYear.length };
 }

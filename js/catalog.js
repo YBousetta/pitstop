@@ -12,6 +12,22 @@ export const JOBS = [
 export const JOB = {};
 JOBS.forEach((g) => g[1].forEach((j) => (JOB[j[0]] = { id: j[0], n: j[1], t: j[2], every: j[3], unit: j[4] })));
 
+// Services the person added themselves (they live in the data, see store.js) join the list, so every screen can
+// name them. Deleted ones stay known here: past entries still refer to them.
+export function setCustomJobs(list) {
+  for (const id of Object.keys(JOB)) if (JOB[id].custom) delete JOB[id];
+  for (const s of list) JOB[s.id] = { id: s.id, n: s.n, t: 'labor', every: s.remOn ? s.every : 0, unit: s.unit || 'months', custom: true };
+}
+
+// The line under each collapsed group in the job list.
+export const GROUP_HINTS = {
+  Engine: 'Filters, belts, coolant',
+  Brakes: 'Pads, discs, fluid',
+  'Tires and wheels': 'New tires, rotation, alignment',
+  Electrical: 'Battery, bulbs, wipers',
+  Other: 'A/C, shocks, diagnostics, repairs',
+};
+
 export const REPAIR_JOBS = ['repair', 'punct', 'diag'];
 
 // [key, label, placeholder, input type, inputmode, grid span]
@@ -49,17 +65,24 @@ export const UNTRACKED = ['Brake pads', 'Tires', 'Battery', 'Coolant', 'Brake fl
 export const LEADS = ['1 week', '2 weeks', '30 days'];
 export const LEAD_KMS = ['500 km', '1,000 km', '1,500 km'];
 
-// Costs categories: [record kind, label, colour token]
+// Costs categories: [key, label, colour token]. The order fills the two legend columns top to bottom.
 export const COST_CATS = [
   ['Fuel', 'Fuel', 'var(--c1)'],
   ['Service', 'Service', 'var(--c2)'],
   ['Repairs', 'Repairs', 'var(--c3)'],
-  ['Yearly', 'Insurance and tax', 'var(--c4)'],
+  ['Wash', 'Car wash', 'var(--c5)'],
+  ['Yearly', 'Payments', 'var(--c4)'],
+  ['Other', 'Other', 'var(--c6)'],
 ];
 
-// Fix urgency: [key, label, hint (filled with the oil km later), line colour, ring colour]
+// Car wash: [key, label]
+export const WASH_TYPES = [['ext', 'Exterior'], ['full', 'Interior + exterior']];
+export const WASH_EVERY = [['2w', '2 weeks', '2 weeks'], ['1m', 'Month', 'month'], ['2m', '2 months', '2 months']];
+export const WASH_PICKS = [25, 30, 35, 50];
+
+// Fix urgency: [key, label]
 export const FIX_WHENS = [
-  ['soon', 'Soon', 'Affects driving'],
-  ['oil', 'Next visit', ''],
-  ['any', 'Whenever', 'No rush'],
+  ['soon', 'Urgent'],
+  ['oil', 'Next visit'],
+  ['any', 'No rush'],
 ];

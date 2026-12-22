@@ -15,12 +15,16 @@ repairs and yearly payments in one place, and tells you what is due next. It is 
   Your four usual amounts are one tap away.
 - **Logs services.** Record what was done (oil, filters, brakes, tires and more), one total price, the garage and a
   receipt photo. Each job can set its own reminder for next time.
+- **Keeps your own services.** The job list starts with what you use often. Add, edit or delete your own services,
+  each with an optional reminder.
+- **Tracks car washes.** Log an exterior or a full wash. A car on the home screen gets dusty, turns foamy on wash day
+  and goes muddy when a wash is late.
 - **Lets you fix mistakes.** Tap any entry in Costs to edit or delete it, with five seconds to undo. A form you close
   half-filled is kept for later.
 - **Keeps a fix list for the garage.** Write down noises and broken parts, sort them by urgency, add a photo and a note,
   share the list with your mechanic, and tick things off when they are fixed.
-- **Shows what you spend.** Costs by year and by category (fuel, service, repairs, insurance and tax), month by month,
-  with a CSV export.
+- **Shows what you spend.** A gauge shows the year by category (fuel, service, repairs, car wash, payments, other).
+  Tap a category to see its total and entries. History is listed month by month, with a CSV export.
 - **Stores your documents.** Keep scans of your carte grise, insurance and other documents on your phone.
 - **Reads car scans.** Paste or load an OBD report and add its fault codes to your fix list.
 - **Works for two people.** Data can sync between two phones through a private GitHub repository, and it works offline.

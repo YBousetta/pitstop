@@ -5,32 +5,27 @@ import { FIX_WHENS } from '../catalog.js';
 import { pageTitle } from './parts.js';
 
 // The three "when should it be fixed?" cards. `act` gets data-v with the key.
-export function whenCards(cur, oilDue, act) {
-  const colors = { soon: 'var(--dbar)', oil: 'var(--wbar)', any: 'transparent' };
+export function whenCards(cur, act) {
+  const colors = { soon: 'var(--dbar)', oil: 'var(--wbar)', any: 'var(--mu)' };
   return `<div role="radiogroup" aria-label="When to fix it" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
-    ${FIX_WHENS.map(([k, label, hint]) => {
+    ${FIX_WHENS.map(([k, label]) => {
       const on = cur === k;
-      const col = k === 'any' ? 'var(--mu)' : colors[k];
       return `<button class="wopt glow" role="radio" aria-checked="${on}" data-act="${act}" data-v="${k}" style="border-color:${on ? 'var(--ac)' : 'var(--ln)'}">
-        <span style="margin-bottom:4px;display:flex">${pathIcon(FIX_ICON[k], col)}</span>
+        <span style="margin-bottom:4px;display:flex">${pathIcon(FIX_ICON[k], colors[k])}</span>
         <span style="font-size:14px;font-weight:500">${label}</span>
-        <span class="cap" style="font-size:12px">${k === 'oil' ? `At ${oilDue.toLocaleString('en-US')} km` : hint}</span>
       </button>`;
     }).join('')}
   </div>`;
 }
 
-function group(c, key, title, sub, color, list, share) {
+function group(c, key, title, color, list, share) {
   const quiet = key === 'any';
   return `<section aria-label="${esc(title)}" style="display:flex;flex-direction:column;gap:8px" data-key="g-${key}" class="rowin">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;padding:0 4px">
-      <span class="col" style="gap:2px;min-width:0">
-        <span style="display:flex;align-items:center;gap:8px">${pathIcon(FIX_ICON[key], quiet ? 'var(--mu)' : color)}<span style="font-size:15px;font-weight:500">${esc(title)}</span><span class="cap num" style="font-weight:500">${list.length}</span></span>
-        <span class="cap">${esc(sub)}</span>
-      </span>
+      <span style="display:flex;align-items:center;gap:8px;min-width:0">${pathIcon(FIX_ICON[key], quiet ? 'var(--mu)' : color)}<span style="font-size:15px;font-weight:500">${esc(title)}</span><span class="cap num" style="font-weight:500">${list.length}</span></span>
       ${share ? `<button data-act="sharefixes" style="height:36px;padding:0 12px;border:0;background:var(--ib);color:var(--if);font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;flex-shrink:0">${ic('share', { size: 15 })}Share list</button>` : ''}
     </div>
-    <div class="list" style="background:${quiet ? 'transparent' : 'var(--sf)'};box-shadow:${quiet ? 'inset 0 0 0 1px var(--ln)' : 'var(--sh)'}">
+    <div class="list">
       ${list.map((f, i) => `<div class="row rowin" data-key="fx-${esc(f.id)}" style="padding:4px 12px 4px 8px;gap:4px;border-top:${i ? '1px solid var(--ln)' : '0'}">
         <button class="hit44" data-act="togglefix" data-id="${esc(f.id)}" aria-label="Mark ${esc(f.t)} as fixed"><span class="chk"></span></button>
         <button data-act="openfix" data-id="${esc(f.id)}" style="flex-grow:1;min-width:0;min-height:56px;border:0;background:transparent;display:flex;align-items:center;gap:10px;text-align:left;padding:0">
@@ -47,11 +42,12 @@ function group(c, key, title, sub, color, list, share) {
 
 export function fixesView(c, ui) {
   const open = ui.fixOpen || ui.fixText.trim().length > 0;
+  // urgent is always first
   const groups = [
-    ['soon', 'Fix soon', 'Affects driving or safety', 'var(--dbar)', c.openSoon],
-    ['oil', 'Next garage visit', c.oil.overdue ? 'Oil change is overdue' : `Oil change in ${c.oil.left.toLocaleString('en-US')} km`, 'var(--wbar)', c.openNext],
-    ['any', 'Whenever', 'No rush', 'var(--dash)', c.openAny],
-  ].filter((g) => g[4].length);
+    ['soon', 'Urgent', 'var(--dbar)', c.openSoon],
+    ['oil', 'Next visit', 'var(--wbar)', c.openNext],
+    ['any', 'No rush', 'var(--dash)', c.openAny],
+  ].filter((g) => g[3].length);
   const shareIdx = c.openOil.length ? Math.max(0, groups.findIndex((g) => g[0] === 'oil')) : -1;
 
   return `<div data-key="fix" class="${c.navClass}" style="display:flex;flex-direction:column;gap:20px">
@@ -63,7 +59,7 @@ export function fixesView(c, ui) {
       </div>
       ${open ? `<div class="rowin" data-key="fix-when" style="display:flex;flex-direction:column;gap:10px;padding:8px 12px 12px;border-top:1px solid var(--ln)">
         <span class="lbl" style="padding:8px 0 0">When should it be fixed?</span>
-        ${whenCards(ui.fixWhen, c.oil.due, 'fixwhen')}
+        ${whenCards(ui.fixWhen, 'fixwhen')}
         <button class="btn bp" data-act="addfix">Add to list</button>
       </div>` : ''}
     </div>
@@ -74,7 +70,7 @@ export function fixesView(c, ui) {
       <span class="cap" style="font-size:14px;max-width:270px;line-height:1.45">Add a rattle or a broken part above, so you remember to mention it at the garage</span>
     </div>` : ''}
 
-    ${groups.map((g, i) => group(c, g[0], g[1], g[2], g[3], g[4], i === (shareIdx >= 0 ? shareIdx : -1))).join('')}
+    ${groups.map((g, i) => group(c, g[0], g[1], g[2], g[3], i === (shareIdx >= 0 ? shareIdx : -1))).join('')}
 
     ${c.done.length ? `<div style="display:flex;flex-direction:column;gap:8px" data-key="donewrap">
       <button data-act="toggledone" aria-expanded="${ui.showDone}" style="display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 4px;border:0;background:transparent;width:100%">

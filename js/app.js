@@ -4,16 +4,18 @@ import {
   addRecord, savePart, removePart, saveDoc, removeDoc, addScan, removeRecord, records as allRecords, fixes as allFixes,
   parts as allParts, transaction,
 } from './store.js';
+import { COST_CATS } from './catalog.js';
 import { derive, navClassFor, DOC_DEFS } from './context.js';
 import { morph } from './morph.js';
-import { esc, fmt, intOf, isISO, todayISO, fd, uid, slug } from './util.js';
+import { esc, fmt, intOf, isISO, todayISO, fd, fdS, uid, slug } from './util.js';
 import { ic, I } from './icons.js';
 import { JOB } from './catalog.js';
 import { dieselFor } from './fuelprices.js';
-import { parseEvery, everyLabel, parseReport, parseReadings, leadDays, oilState } from './predict.js';
+import { parseEvery, everyLabel, parseReport, parseReadings, leadDays, oilState, washState } from './predict.js';
 import {
   money, oilForm, emptyForm, editSvcForm, isOil, setOilType, toggleJob, lastSame, saveVisit, svcDirty,
   payForm, editPayForm, blankPayFields, payDirty, savePayment, fuelForm, editFuelForm, fuelDirty, saveFill, deleteEntry, deleteText,
+  washForm, editWashForm, saveWash, serviceForm, saveOwnService, deleteOwnService,
 } from './forms.js';
 import { receiptReader } from './receipt.js';
 import { startSync, syncNow, syncState, onSyncChange, connect, disconnect, parseInvite } from './sync.js';
@@ -26,7 +28,7 @@ import { settingsView, notifsView, papersView, scanView } from './views/settings
 import { logModal, payModal, welcomeModal } from './views/modals.js';
 import { sheetsView } from './views/sheets.js';
 import { confirmView, receiptView } from './views/overlays.js';
-import { recordMeta, entryTitle } from './visits.js';
+import { recordMeta, entryTitle, costCat } from './visits.js';
 
 const root = document.getElementById('app');
 const TAB_SCREENS = ['home', 'fix', 'costs'];
@@ -50,8 +52,8 @@ const ui = {
   sheet: null, closing: false, modal: null, mclosing: false,
   fixText: '', fixWhen: 'any', fixOpen: false, showDone: true,
   year: String(new Date().getFullYear()), hf: 'All',
-  svc: null, pay: null, fuel: null, km: null, setup: null, rem: null, carForm: null,
-  jobQuery: '', pickSel: {}, fxCost: '', confirm: null, rcpt: null, tabDir: 1,
+  svc: null, pay: null, fuel: null, wash: null, km: null, setup: null, rem: null, carForm: null,
+  jobQuery: '', pickSel: {}, grpOpen: '', usualEdit: false, ns: null, nsClosing: false, fxCost: '', confirm: null, rcpt: null, tabDir: 1,
   syncForm: { owner: '', repo: '', token: '', code: '', err: '', busy: false, invite: false },
   welcome: { name: '', sub: '', km: '', oilAt: '', oilType: 'normal', code: '', err: '' },
   scan: blankScan(), toast: null, debug: false,
@@ -60,7 +62,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '14';
+const BUILD = '15';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -158,7 +160,7 @@ function measure() {
 
 // ---------------------------------------------------------------- render
 
-// Floating glass bar with a highlight that slides to the chosen icon, and a separate Add button.
+// Floating glass bar: the three screens with a highlight that slides to the chosen one, then Add.
 const TABS = [['home', 'Home', 'home'], ['fix', 'Fixes', 'wrench'], ['costs', 'Costs', 'bars']];
 function tabsHtml(c, screen = ui.screen) {
   const i = Math.max(0, TAB_SCREENS.indexOf(screen));
@@ -167,11 +169,12 @@ function tabsHtml(c, screen = ui.screen) {
   const open = c.open.length;
   return `<div class="navfade" data-key="navfade" aria-hidden="true"></div>
   <nav class="tabs glass" data-key="tabs" aria-label="Main">
-    ${TABS.map(([id, label, icon]) => `<button class="tab" data-act="tab" data-to="${id}" aria-label="${id === 'fix' && open ? `${label}, ${open} open` : label}" ${screen === id ? 'aria-current="page"' : ''}>${ic(icon, { size: 22 })}</button>`).join('')}
-    <span class="tab-hl" aria-hidden="true" style="--nl:${4 + 52 * i}px;--nr:${108 - 52 * i}px;transition:${move}">${TABS.map(([, , icon]) => `<span>${ic(icon, { size: 22 })}</span>`).join('')}</span>
+    ${TABS.map(([id, label, icon]) => `<button class="tab" data-act="tab" data-to="${id}" aria-label="${id === 'fix' && open ? `${label}, ${open} open` : label}" ${screen === id ? 'aria-current="page"' : ''}>${ic(icon, { size: 24 })}</button>`).join('')}
+    <span class="tab-hl" aria-hidden="true" style="--nl:${5 + 56 * i}px;--nr:${183 - 56 * i}px;transition:${move}">${TABS.map(([, , icon]) => `<span>${ic(icon, { size: 24 })}</span>`).join('')}</span>
+    <span class="tab-div" aria-hidden="true"></span>
+    <button class="tab tab-add" data-act="openadd" aria-label="Add">${I.plus(24, 2)}</button>
     ${open ? `<span class="tab-n num" aria-hidden="true">${open}</span>` : ''}
-  </nav>
-  <button class="addb glass" data-key="addb" data-act="openadd" aria-label="Add">${I.plus(22, 2)}</button>`;
+  </nav>`;
 }
 
 function render() {
@@ -198,7 +201,7 @@ function render() {
   }
   if (ui.toast) {
     const bare = !c.car || !TAB_SCREENS.includes(ui.screen) || ui.modal;
-    html += `<div class="toast pop${bare ? ' bare' : ''}" data-key="toast-${ui.toast.id}" role="status"><span style="padding:0 16px">${esc(ui.toast.msg)}</span>${ui.toast.undo ? '<button data-act="undo">Undo</button>' : ''}</div>`;
+    html += `<div class="toast pop${bare ? ' bare' : ''}${ui.modal && !ui.sheet ? ' lift' : ''}" data-key="toast-${ui.toast.id}" role="status"><span style="padding:0 16px">${esc(ui.toast.msg)}</span>${ui.toast.undo ? '<button data-act="undo">Undo</button>' : ''}</div>`;
   }
   morph(root, html);
   loadFiles(c);
@@ -465,6 +468,8 @@ function clearNotice() {
 }
 function openSheet(type, extra = {}) {
   clearNotice();
+  ui.ns = null;
+  ui.nsClosing = false;
   ui.sheet = { type, ...extra };
   ui.closing = false;
   render();
@@ -478,6 +483,16 @@ function closeSheet(after) {
     ui.closing = false;
     render();
     after?.();
+  }, 200);
+}
+function closeNs() {
+  if (!ui.ns || ui.nsClosing) return;
+  ui.nsClosing = true;
+  render();
+  setTimeout(() => {
+    ui.ns = null;
+    ui.nsClosing = false;
+    render();
   }, 200);
 }
 function openModal(kind) {
@@ -527,7 +542,7 @@ const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 function exportCsv() {
   const c = derive(ui);
   const rows = [['Date', 'Type', 'What', 'Details', 'MAD', 'Km']];
-  [...c.records].reverse().forEach((r) => rows.push([r.date, r.kind, entryTitle(r), recordMeta(r, c.fillById[r.fillId], '').split(' · ').slice(1).join(' · '), r.cost || 0, r.km || '']));
+  [...c.records].reverse().forEach((r) => rows.push([r.date, COST_CATS.find((k) => k[0] === costCat(r))?.[1] || r.kind, entryTitle(r), recordMeta(r, c.fillById[r.fillId], '').split(' · ').slice(1).join(' · '), r.cost || 0, r.km || '']));
   const text = rows.map((r) => r.map(csvCell).join(',')).join('\n');
   const blob = new Blob(['\ufeff' + text], { type: 'text/csv' });
   const name = `pitstop-costs-${todayISO()}.csv`;
@@ -634,7 +649,19 @@ function openLog(first) {
 function openPicker() {
   ui.jobQuery = '';
   ui.pickSel = {};
+  ui.grpOpen = '';
+  ui.usualEdit = false;
   openSheet('jobs');
+}
+// Put the ticked jobs (and any tapped one) on the visit, then show the form.
+function addPicks(ids = []) {
+  for (const id of [...Object.keys(ui.pickSel).filter((k) => ui.pickSel[k]), ...ids]) if (!ui.svc.data[id]) toggleJob(ui.svc, id);
+  ui.pickSel = {};
+  leavePicker();
+}
+function openWash() {
+  ui.wash = washForm();
+  openSheet('wash');
 }
 // The form opens once there's a job to put in it; until then the list stands alone.
 function leavePicker() {
@@ -656,6 +683,9 @@ function openRecord(id) {
   if (r.kind === 'Fuel') {
     ui.fuel = editFuelForm(id);
     openSheet('fuel');
+  } else if (r.kind === 'Wash') {
+    ui.wash = editWashForm(id);
+    openSheet('wash');
   } else if (r.kind === 'Yearly') {
     ui.pay = editPayForm(id);
     openModal('pay');
@@ -722,6 +752,31 @@ function saveFuel() {
   closeSheet();
   if (f.editId) toast('Changes saved', r.undo);
   else toast(`Fill-up saved · ${fmt(r.l, 1)} L${r.brand === 'Other' ? '' : ` at ${brandLabel(r.brand)}`}`);
+}
+
+function saveWashSheet() {
+  const w = ui.wash;
+  const r = saveWash(w);
+  if (r.err) return (w.err = r.err), render();
+  closeSheet();
+  if (w.editId) return toast('Changes saved', r.undo);
+  const next = washState(car(), allRecords(), todayISO());
+  toast(`Car wash saved${next.on && next.due ? `. Next one ${fdS(next.due)}` : ''}`, r.undo);
+}
+
+function saveServiceSheet() {
+  const f = ui.ns;
+  const isNew = !f.id;
+  const r = saveOwnService(f);
+  if (r.err) return (f.err = r.err), render();
+  if (isNew) {
+    const name = text(f.n);
+    ui.ns = null;
+    addPicks([r.id]);
+    return toast(`${name} added to your usual`);
+  }
+  closeNs();
+  toast('Changes saved', r.undo);
 }
 
 function saveKmSheet() {
@@ -883,7 +938,8 @@ function openRem(id) {
   const ctx = derive(ui);
   const row = ctx.rows.find((r) => r.id === id);
   if (!row) return;
-  if (row.kind === 'oil') ui.rem = { kind: 'oil', n: 'Oil change', lastKm: String(ctx.oil.lastKm), type: ctx.oil.lastType };
+  if (row.kind === 'wash') ui.rem = { kind: 'wash', n: 'Car wash', on: ctx.wash.on, every: ctx.wash.every };
+  else if (row.kind === 'oil') ui.rem = { kind: 'oil', n: 'Oil change', lastKm: String(ctx.oil.lastKm), type: ctx.oil.lastType };
   else if (row.kind === 'belt') ui.rem = { kind: 'belt', n: row.n, every: c.beltEvery ? String(c.beltEvery) : '', lastKm: c.beltLast ? String(c.beltLast) : '' };
   else if (row.kind === 'vt' || row.kind === 'ins') ui.rem = { kind: row.kind, n: row.n, date: c[row.kind === 'vt' ? 'vtDate' : 'insDate'] || '' };
   else if (row.kind === 'vig') ui.rem = { kind: 'vig', n: row.n };
@@ -903,7 +959,9 @@ function setLastOil(km, type) {
 function saveRem() {
   const r = ui.rem;
   const c = car();
-  if (r.kind === 'oil') {
+  if (r.kind === 'wash') {
+    saveCar({ washOn: r.on, washEvery: r.every });
+  } else if (r.kind === 'oil') {
     const km = text(r.lastKm) ? intOf(r.lastKm) : c.km;
     if (km > c.km) return toast("Last oil change can't be above the current mileage");
     setLastOil(km, r.type);
@@ -987,11 +1045,16 @@ function notifyIfDue() {
     out.push([title, body]);
   };
   for (const r of c.rows) {
-    if (r.group !== 'soon') continue;
+    if (r.group !== 'soon' || r.kind === 'wash') continue;
     if (!dev.notif[r.kind === 'vig' || r.kind === 'vt' || r.kind === 'ins' ? 'papers' : 'oil']) continue;
     add('row-' + r.id, r.n, r.tone === 'overdue' ? `Overdue · ${r.v}` : r.v);
   }
-  if (dev.notif.fixes && c.openSoon.length) add('fix-soon', 'Fix soon', c.openSoon[0].t);
+  if (dev.notif.fixes && c.openSoon.length) add('fix-soon', 'Urgent', c.openSoon[0].t);
+  const w = c.wash;
+  if (dev.notif.wash && w.now && sent.wash !== w.due) {
+    sent.wash = w.due;
+    out.push(['Car wash', w.left < 0 ? `${-w.left} ${w.left === -1 ? 'day' : 'days'} late` : 'Due today']);
+  }
   // Mileage: only once the last entry is two weeks old. Tapping it opens the mileage sheet.
   const stale = dev.notif.km && c.kmDate && c.km.age >= 14 && sent.km !== today;
   if (stale) sent.km = today;
@@ -1016,8 +1079,8 @@ const ACT = {
   'go-notifs': () => go('notifs', 'push'),
   'go-glovebox': () => go('glovebox', 'push'),
   'go-scan': () => go('scan', 'push'),
-  scrim: () => dismissSheet(),
-  closesheet: () => dismissSheet(),
+  scrim: () => (ui.ns ? closeNs() : dismissSheet()),
+  closesheet: () => (ui.ns ? closeNs() : dismissSheet()),
   closemodal: () => dismissModal(),
   confirmscrim: () => closeConfirm(),
   confirmkeep: () => closeConfirm(),
@@ -1035,6 +1098,10 @@ const ACT = {
     fn?.();
     render();
   },
+
+  // costs: tap a category to see its total and entries, tap it again for everything
+  cat: (el) => ((ui.hf = ui.hf === el.dataset.v ? 'All' : el.dataset.v), render()),
+  year: (el) => ((ui.year = el.dataset.v), render()),
 
   // add menu
   openadd: () => openSheet('add'),
@@ -1057,6 +1124,15 @@ const ACT = {
   openkm: openKm,
   kmstep: (el) => ((ui.km.draft = fmt(Math.max(0, intOf(ui.km.draft) + Number(el.dataset.v)))), (ui.km.err = ''), render()),
   savekm: saveKmSheet,
+
+  // car wash
+  openwash: openWash,
+  washtype: (el) => ((ui.wash.type = el.dataset.v), render()),
+  washquick: (el) => ((ui.wash.mad = el.dataset.v), (ui.wash.err = ''), render()),
+  savewash: saveWashSheet,
+  delwash: () => askDeleteEntry(ui.wash.editId, closeSheet),
+  washon: () => ((ui.rem.on = !ui.rem.on), render()),
+  washevery: (el) => ((ui.rem.every = el.dataset.v), render()),
 
   // receipt
   rcptclose: closeReceipt,
@@ -1158,14 +1234,32 @@ const ACT = {
     ui.pickSel[id] = !ui.pickSel[id];
     render();
   },
-  addpicked: () => {
-    const ids = Object.keys(ui.pickSel).filter((k) => ui.pickSel[k]);
-    if (!ids.length) return;
-    ids.forEach((id) => toggleJob(ui.svc, id));
-    ui.pickSel = {};
-    leavePicker();
+  addpicked: () => Object.values(ui.pickSel).some(Boolean) && addPicks(),
+  usualadd: (el) => addPicks([el.dataset.id]),
+  usualoil: (el) => (setOilType(ui.svc, el.dataset.v), addPicks()),
+  grp: (el) => ((ui.grpOpen = ui.grpOpen === el.dataset.v ? '' : el.dataset.v), render()),
+  usualedit: () => ((ui.usualEdit = !ui.usualEdit), render()),
+
+  // own services
+  newsvc: () => ((ui.ns = serviceForm(null, ui.jobQuery)), (ui.nsClosing = false), render()),
+  editsvcown: (el) => ((ui.ns = serviceForm(el.dataset.id)), (ui.nsClosing = false), render()),
+  nsrem: () => ((ui.ns.remOn = !ui.ns.remOn), (ui.ns.err = ''), render()),
+  nsunit: (el) => ((ui.ns.unit = el.dataset.v), render()),
+  savens: saveServiceSheet,
+  nsdelete: () => {
+    const { id } = ui.ns;
+    const name = store.data.services[id]?.n || 'Service';
+    ask({
+      t: 'Delete this service?',
+      sub: `${name} · past entries stay in Costs`,
+      go: () => {
+        const undo = deleteOwnService(id);
+        ui.usualEdit = false;
+        closeNs();
+        toast(`${name} deleted`, undo);
+      },
+    });
   },
-  pickoil: (el) => (setOilType(ui.svc, el.dataset.v), leavePicker()),
   oiltype: (el) => (setOilType(ui.svc, el.dataset.v), render()),
   filter: (el) => (toggleJob(ui.svc, el.dataset.id), render()),
   samelast: () => {
@@ -1367,6 +1461,9 @@ const IN = {
   payf: (v, el) => ((ui.pay.f[el.dataset.k] = v), (ui.pay.err = '')),
   w: (v, el) => ((ui.welcome[el.dataset.k] = v), (ui.welcome.err = '')),
   fuel: (v, el) => ((ui.fuel[el.dataset.k] = v), (ui.fuel.err = '')),
+  wash: (v, el) => ((ui.wash[el.dataset.k] = v), (ui.wash.err = '')),
+  nsname: (v) => ((ui.ns.n = v), (ui.ns.err = '')),
+  nsevery: (v) => ((ui.ns.every = v), (ui.ns.err = '')),
   kmdraft: (v) => ((ui.km.draft = v), (ui.km.err = '')),
   fxcost: (v) => (ui.fxCost = v),
   setup: (v, el) => (ui.setup[el.dataset.k] = v),
@@ -1462,6 +1559,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (ui.confirm) closeConfirm();
   else if (ui.rcpt) closeReceipt();
+  else if (ui.ns) closeNs();
   else if (ui.sheet) dismissSheet();
   else if (ui.modal) dismissModal();
 });

@@ -49,6 +49,7 @@ export function notifsView(c) {
     ['oil', 'Oil change and service', false],
     ['papers', 'Yearly payments', false],
     ['fixes', 'Fix list', false],
+    ['wash', 'Car wash', false],
     ['km', 'Mileage', false, 'Only when your last entry is 2 weeks old'],
   ];
   return `<div data-key="notifs" class="${c.navClass}" style="display:flex;flex-direction:column;gap:16px">

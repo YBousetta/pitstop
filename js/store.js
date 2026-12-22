@@ -1,6 +1,7 @@
 // App state: shared data (synced between phones) + device settings (this phone only).
 import { emptyData, mergeState, COLLECTIONS } from './merge.js';
 import { uid, todayISO } from './util.js';
+import { setCustomJobs } from './catalog.js';
 
 const DATA_KEY = 'pitstop.data.v1';
 const DEVICE_KEY = 'pitstop.device.v1';
@@ -39,7 +40,7 @@ export const DEFAULT_DEVICE = {
   name: '',
   drafts: {}, // unfinished forms
   sync: null, // { owner, repo, path, token }
-  notif: { all: false, oil: true, papers: true, fixes: true, km: true },
+  notif: { all: false, oil: true, papers: true, fixes: true, wash: true, km: true },
   lead: '30 days',
   leadKm: '1,500 km',
   notifTime: '09:00',
@@ -53,6 +54,9 @@ export const store = {
 };
 store.device.notif = { ...DEFAULT_DEVICE.notif, ...(store.device.notif || {}) };
 
+const learnServices = () => setCustomJobs(Object.values(store.data.services));
+learnServices();
+
 export function subscribe(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -65,6 +69,7 @@ export function onLocalChange(fn) {
 
 function emit(local) {
   safeSet(DATA_KEY, store.data);
+  learnServices();
   listeners.forEach((fn) => fn());
   if (local && localChangeHook) localChangeHook();
 }
@@ -151,6 +156,8 @@ export const readings = () => live(store.data.readings).sort((a, b) => (a.date <
 export const parts = () => live(store.data.parts);
 export const docs = () => live(store.data.docs);
 export const scans = () => live(store.data.scans).sort((a, b) => b.at - a.at);
+// the person's own services, in the order they were added
+export const services = () => live(store.data.services).sort((a, b) => (a.at || 0) - (b.at || 0));
 
 // ---------- mutations ----------
 
@@ -201,11 +208,14 @@ export function addRecord(rec) {
 }
 export const removeRecord = (id) => drop('records', id);
 
-export const savePart = (part) => put('parts', part.id, part);
+export const savePart = (part) => put('parts', part.id, { ...part, deleted: false });
 export const removePart = (id) => drop('parts', id);
 
 export const saveDoc = (id, patch) => put('docs', id, patch);
 export const removeDoc = (id) => drop('docs', id);
+
+export const saveService = (s) => put('services', s.id, s);
+export const removeService = (id) => drop('services', id);
 
 export function addScan(scan) {
   return put('scans', uid('s_'), { at: Date.now(), ...scan });

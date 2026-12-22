@@ -1,8 +1,8 @@
 // Builds everything the views need from stored data. Pure: no DOM, no side effects.
-import { store, car as getCar, fixes, fills, records, readings, parts, docs, scans } from './store.js';
-import { oilState, kmPerDay, fuelStats, monthTotal, buildReminders, needsText, costTotals } from './predict.js';
+import { store, car as getCar, fixes, fills, records, readings, parts, docs, scans, services } from './store.js';
+import { oilState, kmPerDay, fuelStats, monthTotal, buildReminders, needsText, washState } from './predict.js';
 import { todayISO } from './util.js';
-import { kmEstimate, agoText, quickAmounts } from './visits.js';
+import { kmEstimate, agoText, quickAmounts, washAmounts } from './visits.js';
 
 export const DOC_DEFS = [
   ['carte-grise', 'Carte grise', 'Registration document'],
@@ -33,6 +33,7 @@ export function derive(ui, today = todayISO()) {
   c.parts = allParts;
   c.fixes = allFixes;
   c.scans = scans();
+  c.services = services();
 
   c.oil = oilState(car, allRecords);
   c.perDay = kmPerDay(allReadings, today);
@@ -40,10 +41,13 @@ export function derive(ui, today = todayISO()) {
   c.lastFill = allFills.reduce((a, f) => (!a || f.date > a.date || (f.date === a.date && f.km >= a.km) ? f : a), null);
   c.monthFuel = monthTotal(allFills, today);
 
-  c.rows = buildReminders({ car, parts: allParts, records: allRecords, today, lead: dev.lead, leadKm: dev.leadKm });
+  c.rows = buildReminders({ car, parts: allParts, records: allRecords, today, lead: dev.lead, leadKm: dev.leadKm, perDay: c.perDay });
+  c.wash = washState(car, allRecords, today);
+  c.washQuick = washAmounts(allRecords);
   c.oilRow = c.rows.find((r) => r.id === 'oil');
   c.need = needsText(c.rows);
-  c.soonRows = c.rows.filter((r) => r.group === 'soon' && r.id !== 'oil');
+  // the oil change and the car wash have cards of their own on Home
+  c.soonRows = c.rows.filter((r) => r.group === 'soon' && r.id !== 'oil' && r.id !== 'wash');
   c.showOilCard = c.oilRow.tone !== 'ok';
   c.alarm = c.rows.some((r) => r.tone === 'overdue') ? 'dbar' : c.rows.some((r) => r.group === 'soon' || r.group === 'info') ? 'wbar' : '';
 
@@ -67,8 +71,6 @@ export function derive(ui, today = todayISO()) {
 
   // Costs
   c.year = Number(today.slice(0, 4));
-  c.costs = costTotals(allRecords, c.year);
-  c.costsPrev = costTotals(allRecords, c.year - 1);
   // Only years with something logged, newest first (always the current year)
   c.years = [...new Set([String(c.year), ...allRecords.map((r) => r.date.slice(0, 4))])].sort().reverse();
 

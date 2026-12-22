@@ -1,7 +1,7 @@
 // Garage visits and oil changes: what an entry contains, when the next oil change is due.
 // Pure functions. Entries saved by earlier builds only have a title and a line of text, so they are
 // converted here when read; the stored copy is left as it was until the person edits it.
-import { JOB, REPAIR_JOBS } from './catalog.js';
+import { JOB, REPAIR_JOBS, WASH_PICKS } from './catalog.js';
 import { daysBetween, fmt, fdS } from './util.js';
 
 export const OIL_KM = 10000; // the next oil change is always this far after the last
@@ -11,7 +11,7 @@ export const oilOrder = (type) => ['oil', 'oilf', 'airf', ...(type === 'complet'
 export const otherType = (t) => (t === 'complet' ? 'normal' : 'complet');
 export const typeName = (t) => (t === 'complet' ? 'Complet' : 'Normal');
 
-const idByName = (name) => Object.keys(JOB).find((id) => JOB[id].n === name);
+const idByName = (name) => Object.keys(JOB).find((id) => !JOB[id].custom && JOB[id].n === name);
 
 // The jobs, oil type and garage of a Service or Repairs entry (null for other entries).
 export function asVisit(r) {
@@ -67,10 +67,16 @@ export const visitKind = (order) => (order.every((id) => REPAIR_JOBS.includes(id
 export function entryTitle(r) {
   if (r.kind === 'Fuel') return 'Fill-up';
   if (r.kind === 'Yearly') return String(r.title).split(' · ')[0];
+  if (r.kind === 'Wash') return 'Car wash';
   if (Array.isArray(r.order) || r.fixId) return r.title;
   const v = asVisit(r);
   return v.order.length === 1 && v.order[0] === 'repair' ? r.title : visitTitle(v.order);
 }
+
+export const washName = (type) => (type === 'full' ? 'Interior + exterior' : 'Exterior');
+
+// The Costs category of an entry. "Other" payments (fines, parking) have their own.
+export const costCat = (r) => (r.kind === 'Yearly' && r.type === 'other' ? 'Other' : r.kind);
 
 const brandName = (b) => (b === 'TotalEnergies' ? 'Total' : b === 'Other' ? '' : b);
 
@@ -82,6 +88,8 @@ export function recordMeta(r, fill, today) {
     else p.push(r.meta);
   } else if (r.kind === 'Yearly') {
     p.push(r.who);
+  } else if (r.kind === 'Wash') {
+    p.push(washName(r.wash));
   } else {
     const v = asVisit(r);
     if (r.fixId) p.push('From your fix list');
@@ -94,21 +102,23 @@ export function recordMeta(r, fill, today) {
   return p.filter(Boolean).join(' · ');
 }
 
-// The four amounts paid most often (rounded to 10), low to high; gaps filled with 200, 100, 300, 400.
-export function quickAmounts(fills) {
+// The four amounts used most (the newest wins a tie), low to high; gaps are filled with the usual ones.
+function topAmounts(entries, amountOf, fill) {
   const score = {};
-  [...fills].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).forEach((f, i) => {
-    const a = Math.round((f.mad || 0) / 10) * 10;
-    if (a > 0) score[a] = (score[a] || 0) + 1 + i / 100000; // a tie goes to the more recent one
+  [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).forEach((e, i) => {
+    const a = amountOf(e);
+    if (a > 0) score[a] = (score[a] || 0) + 1 + i / 100000;
   });
   return Object.keys(score)
     .map(Number)
     .sort((a, b) => score[b] - score[a])
     .slice(0, 4)
-    .concat([200, 100, 300, 400].filter((a) => !score[a]))
+    .concat(fill.filter((a) => !score[a]))
     .slice(0, 4)
     .sort((a, b) => a - b);
 }
+export const quickAmounts = (fills) => topAmounts(fills, (f) => Math.round((f.mad || 0) / 10) * 10, [200, 100, 300, 400]);
+export const washAmounts = (records) => topAmounts(records.filter((r) => r.kind === 'Wash'), (r) => Math.round(r.cost || 0), WASH_PICKS);
 
 // Where the odometer probably is now: last entry plus the daily average, to the nearest 10 km.
 export function kmEstimate(km, perDay, lastDate, today) {

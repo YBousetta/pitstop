@@ -1,9 +1,9 @@
 // Home: fuel pump, odometer, coming up, oil jug.
-import { esc, fmt, fdRel } from '../util.js';
+import { esc, fmt, fdRel, fdS } from '../util.js';
 import { OIL_KM, typeName } from '../visits.js';
 import { ic, I, pathIcon, FIX_ICON } from '../icons.js';
-import { pump, speedGauge, oilJug } from '../art.js';
-import { whenIn } from '../predict.js';
+import { pump, speedGauge, oilJug, carWash } from '../art.js';
+import { whenIn, inDays } from '../predict.js';
 import { warnBox } from './parts.js';
 
 const odometer = (km) =>
@@ -23,6 +23,30 @@ export function needsBanner(c) {
     <span class="col grow" style="gap:2px"><span style="font-weight:500">${esc(c.need.title)}</span><span style="font-size:13px;font-weight:400;opacity:.85">${esc(c.need.sub)}</span></span>
     <span class="bsm" style="background:var(--s2);color:var(--onac)">Add info</span>
   </button>`;
+}
+
+function washCard(c) {
+  const w = c.wash;
+  const n = !w.last ? 'Not yet' : !w.on ? String(w.age) : w.left === 0 ? 'Today' : String(Math.abs(w.left));
+  const days = Math.abs(w.left) === 1 ? 'day' : 'days';
+  const unit = !w.last ? '' : !w.on ? (w.age === 1 ? 'day ago' : 'days ago') : w.left === 0 ? '' : `${days} ${w.late ? 'late' : 'left'}`;
+  const foot = w.last ? `Last wash ${w.age === 0 ? 'today' : fdS(w.last.date)}` : 'No wash logged yet';
+  const aria = `Car wash, ${!w.last ? 'none logged yet' : w.on ? inDays(w.left) : `${w.age} ${unit}`}`;
+  return `<div class="card glow" data-key="washcard" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:16px">
+        <div role="img" aria-label="${aria}" style="width:96px;height:104px;flex-shrink:0">
+          ${carWash({ dirt: w.dirt.toFixed(2), foam: w.foam })}
+        </div>
+        <div class="col grow" style="gap:8px">
+          <span style="display:flex;align-items:baseline;gap:6px"><span class="val" style="font-size:28px;line-height:1;color:${w.late ? 'var(--wf)' : 'var(--tx)'}">${n}</span><span class="unit">${unit}</span></span>
+          <span class="cap">${w.on ? `Car wash every ${w.everyText}` : 'Since your last car wash'}</span>
+        </div>
+      </div>
+      <div class="sep" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px">
+        <span class="cap">${esc(foot)}</span>
+        <button class="bsm ${w.now ? 'bp' : 'bs'}" data-act="openwash">Add wash</button>
+      </div>
+    </div>`;
 }
 
 export function homeView(c) {
@@ -51,13 +75,13 @@ export function homeView(c) {
 
     ${c.openSoon.length ? `<button class="card rowin" data-key="urgent" data-act="go" data-to="fix" data-nav="tab" aria-label="Urgent fix: ${esc(c.openSoon[0].t)}" style="border:0;width:100%;text-align:left;padding:12px 16px;display:flex;align-items:center;gap:12px;background:var(--db);box-shadow:var(--sh)">
       ${warnBox(ic('warn', { join: true }), 'var(--dbar)', 'var(--onink)')}
-      <span class="col grow" style="gap:2px"><span style="font-size:13px;font-weight:500;color:var(--df)">Fix soon · affects driving</span><span style="font-size:16px;font-weight:500">${esc(c.openSoon[0].t)}</span>${c.openSoon.length > 1 || c.openSoon[0].note ? `<span class="cap ell">${c.openSoon.length > 1 ? `And ${c.openSoon.length - 1} more urgent` : esc(c.openSoon[0].note)}</span>` : ''}</span>
+      <span class="col grow" style="gap:2px"><span style="font-size:13px;font-weight:500;color:var(--df)">Urgent</span><span style="font-size:16px;font-weight:500">${esc(c.openSoon[0].t)}</span>${c.openSoon.length > 1 || c.openSoon[0].note ? `<span class="cap ell">${c.openSoon.length > 1 ? `And ${c.openSoon.length - 1} more urgent` : esc(c.openSoon[0].note)}</span>` : ''}</span>
       ${I.chev()}
     </button>` : ''}
 
     ${needsBanner(c)}
 
-    <div class="card glow" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div class="card glow" data-key="fuelcard" style="padding:16px;display:flex;flex-direction:column;gap:12px">
       <div style="display:flex;align-items:center;gap:16px">
         <div role="img" aria-label="${price === '–' ? 'No diesel price yet' : `Diesel ${price} MAD per litre`}" style="width:96px;height:104px;flex-shrink:0;position:relative">
           ${pump({ value: price, unit: 'MAD/L', bar: (52 * Math.min(1, (lastFill?.l || 0) / 50)).toFixed(1) })}
@@ -73,7 +97,7 @@ export function homeView(c) {
       </div>
     </div>
 
-    <div class="card glow" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div class="card glow" data-key="kmcard" style="padding:16px;display:flex;flex-direction:column;gap:12px">
       <div style="display:flex;align-items:center;gap:16px">
         <div role="img" aria-label="${perDay ? `You drive about ${perDay} km a day` : 'Daily distance not known yet'}" style="width:96px;height:104px;flex-shrink:0;position:relative">
           ${speedGauge({ rot: gaugeRot })}
@@ -88,6 +112,8 @@ export function homeView(c) {
         <button class="bsm ${c.kmOld ? 'bp' : 'bs'}" data-act="openkm">Update km</button>
       </div>
     </div>
+
+    ${washCard(c)}
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 -8px">
       <span class="lbl">Coming up</span>

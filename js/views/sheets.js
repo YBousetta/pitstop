@@ -1,10 +1,10 @@
 // Bottom sheets. Exactly one is open at a time (ui.sheet.type).
-import { esc, fmt, fdS, intOf } from '../util.js';
+import { esc, fmt, fdS, intOf, slug } from '../util.js';
 import { ic, I } from '../icons.js';
-import { JOBS, JOB, JOB_FIELDS, FUEL_BRANDS, KM_STEPS, UNTRACKED, PAY_TYPES } from '../catalog.js';
+import { JOBS, JOB, JOB_FIELDS, FUEL_BRANDS, KM_STEPS, UNTRACKED, PAY_TYPES, GROUP_HINTS, WASH_TYPES, WASH_EVERY } from '../catalog.js';
 import { sheet, seg, sw, chk, field, unitInput, delBtn, rcptBtn } from './parts.js';
 import { isOil, money } from '../forms.js';
-import { visitTitle, typeName, agoText } from '../visits.js';
+import { visitTitle, typeName, agoText, asVisit } from '../visits.js';
 import { dieselFor } from '../fuelprices.js';
 import { whenCards } from './fixes.js';
 import { syncState, inviteCode } from '../sync.js';
@@ -22,6 +22,7 @@ function draftCaption(c, kind) {
 function addSheet(c, ui) {
   const rows = [
     ['openfuel', 'fuel', 'Fill-up', 'Amount paid and station', 'fuel'],
+    ['openwash', 'drop', 'Car wash', 'Exterior, or interior too', ''],
     ['openlog', 'wrench', 'Service', 'Oil change, filters, brakes, repairs', 'log'],
     ['openpay', 'shield', 'Payment', 'Insurance, vignette, visite technique', 'pay'],
     ['go-glovebox', 'doc', 'Document', 'Scan of your carte grise or insurance', ''],
@@ -68,6 +69,27 @@ function fuelSheet(c, ui) {
   { label: title, actions: edit ? delBtn('delfuel') : rcptBtn('fuel', f.rcptDone) });
 }
 
+const pick = (on) => (on ? 'background:var(--ink);color:var(--onink)' : 'background:var(--sf2);color:var(--tx)');
+
+function washSheet(c, ui) {
+  const w = ui.wash;
+  const edit = !!w.editId;
+  const mad = money(w.mad);
+  const title = edit ? 'Edit car wash' : 'Car wash';
+  return sheet(ui, 'sh-wash', title, `
+    <div class="g2" style="gap:8px">
+      ${WASH_TYPES.map(([k, label]) => `<button class="opt glow" data-act="washtype" data-v="${k}" aria-pressed="${w.type === k}" style="border-color:${w.type === k ? 'var(--ac)' : 'var(--ln)'};min-height:56px;padding:12px 14px;justify-content:center"><span style="font-size:16px;font-weight:500;white-space:nowrap">${label}</span></button>`).join('')}
+    </div>
+    <label style="position:relative;display:block"><span class="sr">Amount paid</span><input class="inp num" value="${esc(w.mad)}" data-in="wash" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px !important;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+      ${c.washQuick.map((v) => `<button class="bsm" data-act="washquick" data-v="${v}" aria-pressed="${mad === v}" style="${pick(mad === v)}">${v}</button>`).join('')}
+    </div>
+    <label class="fld">Date<input class="inp" type="date" value="${esc(w.date)}" data-in="wash" data-k="date"></label>
+    ${w.err ? `<span role="alert" class="err" data-key="washerr">${esc(w.err)}</span>` : ''}
+    <button class="btn bp" data-key="washsave" data-act="savewash">${edit ? 'Save changes' : 'Save car wash'}</button>`,
+  { label: title, actions: edit ? delBtn('delwash') : '' });
+}
+
 function kmSheet(c, ui) {
   const k = ui.km;
   const estimate = c.km.estimated && intOf(k.draft) === c.km.est;
@@ -86,7 +108,7 @@ function fixSheet(c, ui) {
   const done = !!fx.done;
   const photoUrl = urlFor('fix:' + fx.id);
   return sheet(ui, 'sh-fix', fx.t, `
-    ${!done ? whenCards(fx.when, c.oil.due, 'fixwhensheet') : ''}
+    ${!done ? whenCards(fx.when, 'fixwhensheet') : ''}
     ${done ? `<div style="background:var(--ob);color:var(--of);padding:12px 16px;font-size:15px;font-weight:500;display:flex;align-items:center;gap:8px">${ic('check2', { size: 16, sw: 2 })}Fixed ${fx.fixedOn === c.today ? 'today' : fx.fixedOn ? esc(fdS(fx.fixedOn)) : 'earlier'}${fx.cost ? ` · ${fmt(fx.cost)} MAD` : ''}</div>` : ''}
     ${fx.photo
       ? `<div style="height:140px;background:var(--sf2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;overflow:hidden" class="cap">${photoUrl ? `<img src="${photoUrl}" alt="Your photo" style="width:100%;height:100%;object-fit:cover">` : `${ic('image', { size: 28 })}Photo is on your other phone`}</div>`
@@ -136,6 +158,12 @@ function remSheet(c, ui) {
     body = km('every', 'Every', r.every, '60,000') + km('lastKm', 'Last done at', r.lastKm, '') + `<button class="btn bp" data-act="saverem">Save</button>`;
   } else if (r.kind === 'vt' || r.kind === 'ins') {
     body = `<label class="fld">${r.kind === 'ins' ? 'Renews on' : 'Next one by'}<input class="inp" type="date" value="${esc(r.date)}" data-in="rem" data-k="date"></label><button class="btn bp" data-act="saverem">Save</button>`;
+  } else if (r.kind === 'wash') {
+    const last = c.wash.last;
+    body = `<span class="cap" style="font-size:15px;margin-top:-8px">${last ? `Last wash ${c.wash.age === 0 ? 'today' : esc(fdS(last.date))}` : 'No wash logged yet'}</span>
+      <div style="display:flex;align-items:center;gap:12px;min-height:44px"><span class="grow" style="font-size:16px;font-weight:500">Remind me</span>${sw(r.on, 'Remind me to wash the car', 'washon')}</div>
+      ${r.on ? `<div class="fld rowin" data-key="wash-every">Every ${seg(WASH_EVERY.map(([k, label]) => [k, label]), r.every, 'washevery', 'How often')}</div>` : ''}
+      <button class="btn bp" data-act="saverem">Save reminder</button>`;
   } else if (r.kind === 'vig') {
     body = `<span class="cap" style="font-size:15px;line-height:1.45">The vignette is due by 31 January each year. Add the payment and the next one is set for you.</span><button class="btn bp" data-act="openpay" data-v="vig">Add vignette payment</button>`;
   } else {
@@ -157,26 +185,107 @@ function pickSheet(c, ui) {
   </div>${!untracked.length ? '<span class="cap" style="font-size:15px">You are tracking everything</span>' : ''}`, { label: 'Track a part' });
 }
 
+// Services logged twice or more count as usual ones, next to the person's own.
+function oftenLogged(records) {
+  const count = {};
+  for (const r of records) {
+    const v = asVisit(r);
+    if (!v || v.oil) continue;
+    for (const id of v.order) if (JOB[id] && !JOB[id].custom && id !== 'repair') count[id] = (count[id] || 0) + 1;
+  }
+  return Object.entries(count).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
+}
+
+// "In 40 days", when the job has a reminder running.
+function dueText(c, id) {
+  const pid = JOB[id].custom ? id : id === 'belt' ? 'belt' : slug(id === 'tires' ? 'Tires' : JOB[id].n);
+  const row = c.rows.find((r) => r.id === pid);
+  if (!row || row.group === 'info' || !row.v || row.v === 'On') return '';
+  return row.v.charAt(0).toUpperCase() + row.v.slice(1);
+}
+
+function usualTile(u) {
+  return `<button class="ut" data-key="u-${esc(u.id)}" data-act="${u.act}" data-id="${esc(u.id)}" data-v="${esc(u.v || '')}" ${u.off ? 'disabled style="opacity:.4"' : ''}><span style="font-size:16px;font-weight:500">${esc(u.n)}</span><span class="cap" style="color:${u.color || 'var(--mu)'}">${esc(u.c)}</span></button>`;
+}
+
 function jobsSheet(c, ui) {
   const q = ui.jobQuery.trim().toLowerCase();
-  const groups = JOBS.map(([title, rows]) => ({ title, rows: rows.filter((j) => !['oil', 'oilf'].includes(j[0]) && (!q || j[1].toLowerCase().includes(q))) })).filter((g) => g.rows.length);
-  const oilPick = !isOil(ui.svc) && (!q || 'oil change vidange huile normal complet'.includes(q));
+  const hit = (words) => !q || words.toLowerCase().includes(q);
+  const editing = ui.usualEdit && !q;
+  const inVisit = (id) => !!ui.svc.data[id];
+  const usual = [];
+  if (!isOil(ui.svc) && hit('oil change vidange huile normal complet')) {
+    const { type, overdue, left } = c.oil;
+    usual.push({ id: 'oil', act: 'usualoil', v: type, n: 'Oil change', c: `${typeName(type)}${overdue ? ', overdue' : `, in ${fmt(left)} km`}`, off: editing });
+  }
+  for (const [id, n] of oftenLogged(c.records)) {
+    if (!inVisit(id) && hit(JOB[id].n)) usual.push({ id, act: 'usualadd', n: JOB[id].n, c: dueText(c, id) || `Logged ${n} times`, off: editing });
+  }
+  for (const s of c.services) {
+    if (inVisit(s.id) || !hit(s.n)) continue;
+    const every = s.every === 1 && s.unit === 'months' ? 'month' : `${fmt(s.every)} ${s.unit}`;
+    usual.push(editing
+      ? { id: s.id, act: 'editsvcown', n: s.n, c: 'Edit', color: 'var(--ac)' }
+      : { id: s.id, act: 'usualadd', n: s.n, c: dueText(c, s.id) || (s.remOn ? `Every ${every}` : 'No reminder') });
+  }
+  const groups = JOBS.map(([title, rows]) => ({ title, rows: rows.filter((j) => !['oil', 'oilf'].includes(j[0]) && hit(j[1])) })).filter((g) => g.rows.length);
   const n = Object.values(ui.pickSel).filter(Boolean).length;
+  const canEdit = !q && c.services.length > 0;
+
   return sheet(ui, 'sh-jobs', 'What was done?', `
-    <span style="position:relative;display:block;flex:none">${ic('search', { size: 18, extra: 'style="position:absolute;left:14px;top:16px;color:var(--mu)"' })}<input class="inp" aria-label="Search jobs" value="${esc(ui.jobQuery)}" data-in="jobquery" placeholder="Search, e.g. brake pads" style="padding-left:42px"></span>
+    <span style="position:relative;display:block;flex:none">${ic('search', { size: 18, extra: 'style="position:absolute;left:14px;top:16px;color:var(--mu)"' })}<input class="inp" aria-label="Search jobs" value="${esc(ui.jobQuery)}" data-in="jobquery" placeholder="Search" style="padding-left:42px"></span>
     <div style="flex:1;overflow-y:auto;margin:0 -20px;padding:0 20px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none">
-      ${oilPick ? `<div style="display:flex;flex-direction:column;gap:8px" data-key="oilpick"><span class="lbl">Oil change</span><div class="g2" style="gap:8px">${[['normal', 'Oil, oil and air filters'], ['complet', 'Oil and 4 filters']].map(([t, hint]) => `<button data-act="pickoil" data-v="${t}" style="border:0;background:var(--sf2);min-height:72px;padding:12px 16px;display:flex;flex-direction:column;justify-content:center;gap:2px;text-align:left"><span style="font-size:17px;font-weight:500">${typeName(t)}</span><span class="cap">${hint}</span></button>`).join('')}</div></div>` : ''}
-      ${groups.map((g) => `<div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">${esc(g.title)}</span><div style="background:var(--sf2)">
-        ${g.rows.map((j, i) => {
-          const added = !!ui.svc.data[j[0]];
-          const on = added || !!ui.pickSel[j[0]];
-          return `<button class="row" data-act="picktoggle" data-id="${j[0]}" aria-pressed="${on}" style="border-top:${i ? '1px solid var(--ln)' : '0'};min-height:48px">${chk(on)}<span class="grow" style="font-weight:${on ? 600 : 400}">${esc(j[1])}</span>${added ? '<span class="cap">Added</span>' : ''}</button>`;
-        }).join('')}
-      </div></div>`).join('')}
-      ${!groups.length && !oilPick ? '<p class="cap" style="margin:8px 4px;font-size:15px">No match, pick “Other repair” and describe it</p>' : ''}
+      ${usual.length || !q ? `<div style="display:flex;flex-direction:column;gap:8px;flex:none" data-key="usual">
+        <div style="display:flex;align-items:center;justify-content:space-between;min-height:20px"><span class="lbl">Your usual</span>${canEdit ? `<button class="link" data-act="usualedit" style="margin:-12px 0;font-size:14px">${editing ? 'Done' : 'Edit'}</button>` : ''}</div>
+        <div class="g2" style="gap:8px">
+          ${usual.map(usualTile).join('')}
+          ${!q && !editing ? `<button class="ut newsvc" data-key="newsvc" data-act="newsvc">${I.plus(18, 2)}<span style="font-size:16px;font-weight:500">New service</span></button>` : ''}
+        </div>
+      </div>` : ''}
+      ${groups.length ? `<div style="display:flex;flex-direction:column;gap:8px;flex:none" data-key="allsvc">
+        <span class="lbl">${q ? 'Results' : 'All services'}</span>
+        <div style="background:var(--sf2)">
+          ${groups.map((g, gi) => {
+            const open = !!q || ui.grpOpen === g.title;
+            const sel = g.rows.filter((j) => ui.pickSel[j[0]] && !inVisit(j[0])).length;
+            return `<div data-key="grp-${esc(g.title)}" style="border-top:${gi ? '1px solid var(--ln)' : '0'}">
+              <button class="row" data-act="grp" data-v="${esc(g.title)}" aria-expanded="${open}" style="min-height:60px">
+                <span class="col grow"><span style="font-weight:500">${esc(g.title)}</span><span class="cap" style="color:${sel ? 'var(--ac)' : 'var(--mu)'}">${sel ? `${sel} selected` : esc(GROUP_HINTS[g.title])}</span></span>
+                ${ic('chevD', { size: 16, extra: `style="color:var(--mu);flex-shrink:0;transform:${open ? 'rotate(180deg)' : 'none'};transition:transform .25s var(--ease)"` })}
+              </button>
+              ${open ? `<div class="rowin" data-key="rows" style="padding-bottom:8px">
+                ${g.rows.map((j) => {
+                  const added = inVisit(j[0]);
+                  const on = added || !!ui.pickSel[j[0]];
+                  return `<button class="row" data-key="j-${j[0]}" data-act="picktoggle" data-id="${j[0]}" aria-pressed="${on}" style="min-height:48px;padding-top:8px;padding-bottom:8px">${chk(on)}<span class="grow" style="font-weight:${on ? 500 : 400}">${esc(j[1])}</span>${added ? '<span class="cap">Added</span>' : ''}</button>`;
+                }).join('')}
+              </div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : ''}
+      ${q && !groups.length && !usual.length ? `<button class="btn bp" data-key="addq" data-act="newsvc" style="flex:none">${I.plus(18, 2)}Add “${esc(ui.jobQuery.trim())}”</button>` : ''}
     </div>
-    <button class="btn ${n ? 'bp' : 'bs'}" data-act="addpicked" style="flex:none">${n ? `Add ${n}${n > 1 ? ' jobs' : ' job'}` : 'Select what was done'}</button>`,
+    ${n ? `<button class="btn bp" data-key="addpicked" data-act="addpicked" style="flex:none">Add ${n}${n > 1 ? ' jobs' : ' job'}</button>` : ''}`,
   { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(var(--app-h,100svh) - 24px))' });
+}
+
+// New or edited own service, on top of the job list.
+function serviceSheet(ui) {
+  const f = ui.ns;
+  if (!f) return '';
+  const title = f.id ? 'Edit service' : 'New service';
+  return sheet({ closing: ui.nsClosing }, 'sh-ns', title, `
+    <label class="fld">Name<input class="inp" value="${esc(f.n)}" data-in="nsname" placeholder="e.g. Interior cleaning" maxlength="40"></label>
+    <div style="display:flex;align-items:center;gap:12px;min-height:44px"><span class="grow" style="font-size:16px;font-weight:500">Remind me</span>${sw(f.remOn, 'Remind me', 'nsrem')}</div>
+    ${f.remOn ? `<div class="rowin" data-key="ns-every" style="display:flex;gap:8px;align-items:center">
+      <span style="font-size:15px;font-weight:500">Every</span>
+      <input class="inp num" aria-label="Interval" inputmode="numeric" value="${esc(f.every)}" data-in="nsevery" placeholder="0" style="flex:1;min-width:0">
+      ${seg([['months', 'months'], ['km', 'km']], f.unit, 'nsunit', 'Unit', 'width:168px;flex:none')}
+    </div>` : ''}
+    ${f.err ? `<span role="alert" class="err" data-key="nserr">${esc(f.err)}</span>` : ''}
+    <button class="btn bp" data-key="nssave" data-act="savens">${f.id ? 'Save changes' : 'Add service'}</button>`,
+  { label: title, actions: f.id ? delBtn('nsdelete') : '' }).replace('class="scrim fade', 'style="z-index:22" class="scrim fade');
 }
 
 function jobSheet(c, ui) {
@@ -244,5 +353,5 @@ function syncSheet(c, ui) {
 export function sheetsView(c, ui) {
   const t = ui.sheet?.type;
   if (!t) return '';
-  return { add: addSheet, fuel: fuelSheet, km: kmSheet, fix: fixSheet, doc: docSheet, setup: setupSheet, rem: remSheet, pick: pickSheet, jobs: jobsSheet, job: jobSheet, car: carSheet, sync: syncSheet }[t](c, ui);
+  return { add: addSheet, fuel: fuelSheet, km: kmSheet, fix: fixSheet, doc: docSheet, setup: setupSheet, rem: remSheet, pick: pickSheet, jobs: jobsSheet, job: jobSheet, car: carSheet, sync: syncSheet, wash: washSheet }[t](c, ui) + (t === 'jobs' ? serviceSheet(ui) : '');
 }
