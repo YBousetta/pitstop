@@ -16,13 +16,13 @@ export const REPAIR_JOBS = ['repair', 'punct', 'diag'];
 
 // [key, label, placeholder, input type, inputmode, grid span]
 export const JOB_FIELDS = {
-  oil: [['spec', 'Oil', 'e.g. 5W-30, brand', 'text', 'text', 'span 2'], ['qty', 'Litres', '4.5', 'text', 'decimal', 'span 1'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 1']],
-  part: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 1'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 1']],
-  qty: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 2'], ['qty', 'How many', '4', 'text', 'numeric', 'span 1'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 1']],
-  tires: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 2'], ['size', 'Size', '205/60 R16', 'text', 'text', 'span 1'], ['qty', 'How many', '4', 'text', 'numeric', 'span 1'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 2']],
-  labor: [['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 2']],
-  battery: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 1'], ['spec', 'Capacity', 'e.g. 70 Ah', 'text', 'text', 'span 1'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 1'], ['warranty', 'Warranty until', '', 'date', 'none', 'span 1']],
-  repair: [['what', 'What was fixed', 'e.g. EGR valve', 'text', 'text', 'span 2'], ['price', 'Price (MAD)', '0', 'text', 'decimal', 'span 2']],
+  oil: [['spec', 'Oil', 'e.g. 5W-30, brand', 'text', 'text', 'span 2'], ['qty', 'Litres', '4.5', 'text', 'decimal', 'span 2']],
+  part: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 2']],
+  qty: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 2'], ['qty', 'How many', '4', 'text', 'numeric', 'span 2']],
+  tires: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 2'], ['size', 'Size', '205/60 R16', 'text', 'text', 'span 1'], ['qty', 'How many', '4', 'text', 'numeric', 'span 1']],
+  labor: [],
+  battery: [['brand', 'Brand', 'Optional', 'text', 'text', 'span 1'], ['spec', 'Capacity', 'e.g. 70 Ah', 'text', 'text', 'span 1'], ['warranty', 'Warranty until', '', 'date', 'none', 'span 2']],
+  repair: [['what', 'What was fixed', 'e.g. EGR valve', 'text', 'text', 'span 2']],
 };
 JOB_FIELDS.fluid = JOB_FIELDS.part;
 JOB_FIELDS.axle = JOB_FIELDS.part;
@@ -43,8 +43,7 @@ export const PAY_FIELDS = {
 
 export const PAY_LEADS = ['1 week', '2 weeks', '1 month'];
 export const FUEL_BRANDS = [['Afriquia', 'Afriquia'], ['TotalEnergies', 'Total'], ['Winxo', 'Winxo'], ['Other', 'Other']];
-export const QUICK_AMOUNTS = [100, 200, 300, 400];
-export const KM_STEPS = [50, 100, 500];
+export const KM_STEPS = [-50, -10, 10, 50];
 export const UNTRACKED = ['Brake pads', 'Tires', 'Battery', 'Coolant', 'Brake fluid', 'Air filter', 'Fuel filter', 'Cabin filter'];
 
 export const LEADS = ['1 week', '2 weeks', '30 days'];

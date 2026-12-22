@@ -1,40 +1,54 @@
 // Bottom sheets. Exactly one is open at a time (ui.sheet.type).
-import { esc, fmt, fdS, fd, num, intOf } from '../util.js';
+import { esc, fmt, fdS, intOf } from '../util.js';
 import { ic, I } from '../icons.js';
-import { JOBS, JOB, JOB_FIELDS, FUEL_BRANDS, QUICK_AMOUNTS, KM_STEPS, UNTRACKED } from '../catalog.js';
-import { sheet, seg, sw, chk, field, unitInput } from './parts.js';
+import { JOBS, JOB, JOB_FIELDS, FUEL_BRANDS, KM_STEPS, UNTRACKED, PAY_TYPES } from '../catalog.js';
+import { sheet, seg, sw, chk, field, unitInput, delBtn, rcptBtn } from './parts.js';
+import { isOil, money } from '../forms.js';
+import { visitTitle, typeName, agoText } from '../visits.js';
 import { dieselFor } from '../fuelprices.js';
 import { whenCards } from './fixes.js';
 import { syncState, inviteCode } from '../sync.js';
 import { urlFor, typeFor } from '../files.js';
 
-const stackBtn = (act, icon, title, sub, data = '') => `<button class="row sep" data-act="${act}" ${data}><span class="tile" style="background:var(--sf);color:var(--t2)">${ic(icon, { join: true })}</span><span class="col"><span style="font-weight:500">${title}</span><span class="cap">${sub}</span></span></button>`;
+// An unfinished form shows under its Add row, in orange.
+function draftCaption(c, kind) {
+  const d = c.dev.drafts?.[kind];
+  if (!d) return '';
+  if (kind === 'fuel') return d.mad ? `Unfinished: ${d.mad} MAD` : 'Unfinished: fill-up';
+  if (kind === 'log') return `Unfinished: ${d.order.length ? visitTitle(d.order, d.data.oil ? d.type : '') : 'Service'}`;
+  return `Unfinished: ${PAY_TYPES.find((t) => t[0] === d.type)?.[1] || 'Payment'}`;
+}
 
 function addSheet(c, ui) {
   const rows = [
-    ['openfuel', 'fuel', 'Fill-up', 'Amount paid and station'],
-    ['openlog', 'wrench', 'Service', 'Oil change, filters, brakes, repairs'],
-    ['openpay', 'shield', 'Payment', 'Insurance, vignette, visite technique'],
-    ['go-glovebox', 'doc', 'Document', 'Scan of your carte grise or insurance'],
+    ['openfuel', 'fuel', 'Fill-up', 'Amount paid and station', 'fuel'],
+    ['openlog', 'wrench', 'Service', 'Oil change, filters, brakes, repairs', 'log'],
+    ['openpay', 'shield', 'Payment', 'Insurance, vignette, visite technique', 'pay'],
+    ['go-glovebox', 'doc', 'Document', 'Scan of your carte grise or insurance', ''],
   ];
   return sheet(ui, 'sh-add', 'Add', `<div style="background:var(--sf2);overflow:hidden">
-    ${rows.map((r, i) => stackBtn(r[0], r[1], r[2], r[3]).replace('row sep', i ? 'row sep' : 'row')).join('')}
+    ${rows.map(([act, icon, title, sub, kind], i) => {
+      const draft = kind ? draftCaption(c, kind) : '';
+      return `<button class="row${i ? ' sep' : ''}" data-act="${act}"><span class="tile" style="background:var(--sf);color:var(--t2)">${ic(icon, { join: true })}</span><span class="col"><span style="font-weight:500">${title}</span><span class="cap"${draft ? ' style="color:var(--ac)"' : ''}>${esc(draft || sub)}</span></span></button>`;
+    }).join('')}
   </div>`, { label: 'Add' });
 }
 
 function fuelSheet(c, ui) {
   const f = ui.fuel;
-  const mad = num(f.mad);
+  const edit = !!f.editId;
+  const mad = money(f.mad);
   const auto = dieselFor(f.date, f.brand, c.car.prices);
-  const price = num(f.price) > 0 ? num(f.price) : auto.v;
+  const typed = f.typed ? money(f.price) : 0;
+  const price = typed > 0 ? typed : auto.v;
   const litres = mad > 0 && price > 0 ? mad / price : 0;
-  const summary = `${litres ? `≈ ${fmt(litres, 1)} L · ` : ''}${fmt(price, 2)} MAD/L · ${f.date === c.today ? 'Today' : fdS(f.date)}`;
-  const why = num(f.price) > 0 ? 'Your own price, used for this fill-up.' : auto.own ? 'The price you last entered at this station, still current.' : auto.approx ? `Earliest price we have, from ${fdS(auto.since)}. Pump prices change on the 1st and 16th.` : auto.stale ? `Last published price, from ${fdS(auto.since)}. It may have changed since.` : `National average since ${fdS(auto.since)}. Stations differ by a few cents.`;
+  const summary = `${litres ? `≈ ${fmt(litres, 1)} L · ` : ''}${fmt(price, 2)} MAD/L${!typed && !auto.own && auto.stale ? ' (last known)' : ''} · ${f.date === c.today ? 'Today' : fdS(f.date)}`;
   const on = (b) => (b ? 'background:var(--ink);color:var(--onink)' : 'background:var(--sf2);color:var(--tx)');
-  return sheet(ui, 'sh-fuel', 'Add fill-up', `
-    <label style="position:relative;display:block"><span class="sr">Amount paid</span><input class="inp num" value="${esc(f.mad)}" data-in="fuel" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
+  const title = edit ? 'Edit fill-up' : 'Add fill-up';
+  return sheet(ui, 'sh-fuel', title, `
+    <label style="position:relative;display:block"><span class="sr">Amount paid</span><input class="inp num" value="${esc(f.mad)}" data-in="fuel" data-k="mad" inputmode="decimal" placeholder="0" style="height:68px;font-size:32px !important;font-weight:500;padding-right:70px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">MAD</span></label>
     <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
-      ${QUICK_AMOUNTS.map((v) => `<button class="bsm" data-act="fuelquick" data-v="${v}" aria-pressed="${mad === v}" style="${on(mad === v)}">${v}</button>`).join('')}
+      ${c.quick.map((v) => `<button class="bsm" data-act="fuelquick" data-v="${v}" aria-pressed="${mad === v}" style="${on(mad === v)}">${v}</button>`).join('')}
     </div>
     <div class="fld" role="group" aria-label="Station">Station
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
@@ -47,18 +61,21 @@ function fuelSheet(c, ui) {
     </button>
     ${f.more ? `<div class="g2 rowin" data-key="fuel-more" style="margin-top:-8px">
       <label class="fld">Date<input class="inp" type="date" value="${esc(f.date)}" data-in="fuel" data-k="date"></label>
-      <label class="fld">Diesel price<span style="position:relative;display:block"><input class="inp num" value="${esc(f.price)}" data-in="fuel" data-k="price" inputmode="decimal" placeholder="${fmt(auto.v, 2)}" style="padding-right:60px;font-weight:500"><span style="position:absolute;right:12px;top:16px;font-size:13px;font-weight:500;color:var(--mu)">MAD/L</span></span></label>
-      <span class="cap" style="grid-column:1/-1;margin-top:-4px">${esc(why)} Leave the price empty to use it, or type what the pump showed.</span>
+      <label class="fld">Diesel price<span style="position:relative;display:block"><input class="inp num" value="${esc(f.typed ? f.price : auto.v.toFixed(2))}" data-in="fuelprice" inputmode="decimal" placeholder="${auto.v.toFixed(2)}" style="padding-right:60px;font-weight:500"><span style="position:absolute;right:12px;top:16px;font-size:13px;font-weight:500;color:var(--mu)">MAD/L</span></span></label>
     </div>` : ''}
-    ${f.err ? `<span role="alert" class="err">${esc(f.err)}</span>` : ''}
-    <button class="btn bp" data-act="savefuel">Save fill-up</button>`, { label: 'Add fill-up' });
+    ${f.err ? `<span role="alert" class="err" data-key="fuelerr">${esc(f.err)}</span>` : ''}
+    <button class="btn bp" data-key="fuelsave" data-act="savefuel">${edit ? 'Save changes' : 'Save fill-up'}</button>`,
+  { label: title, actions: edit ? delBtn('delfuel') : rcptBtn('fuel', f.rcptDone) });
 }
 
 function kmSheet(c, ui) {
   const k = ui.km;
+  const estimate = c.km.estimated && intOf(k.draft) === c.km.est;
+  const dayShort = c.kmDate ? `, ${agoText(c.km.age)}` : '';
   return sheet(ui, 'sh-km', 'Current mileage', `
-    <label style="position:relative;display:block"><span class="sr">Kilometers</span><input class="inp num" value="${esc(k.draft)}" data-in="kmdraft" inputmode="numeric" style="height:68px;font-size:32px;font-weight:500;padding-right:60px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">km</span></label>
-    <div style="display:flex;gap:8px">${KM_STEPS.map((v) => `<button class="bsm bs" data-act="kmstep" data-v="${v}" style="flex:1">+${v}</button>`).join('')}</div>
+    <label style="position:relative;display:block"><span class="sr">Kilometers</span><input class="inp num" value="${esc(k.draft)}" data-in="kmdraft" inputmode="numeric" style="height:68px;font-size:32px !important;font-weight:500;padding-right:60px"><span style="position:absolute;right:16px;top:23px;font-size:17px;font-weight:500;color:var(--mu)">km</span></label>
+    <div class="col" style="gap:4px;margin-top:-4px">${estimate ? `<span style="font-size:15px;font-weight:500">Estimated from your ${c.perDay} km a day</span>` : ''}<span class="cap">Last entry ${fmt(c.car.km)} km${dayShort}</span></div>
+    <div style="display:flex;gap:8px">${KM_STEPS.map((v) => `<button class="bsm bs" data-act="kmstep" data-v="${v}" aria-label="${v < 0 ? 'Remove' : 'Add'} ${Math.abs(v)} km" style="flex:1;height:44px;padding:0 8px">${v < 0 ? '−' : '+'}${Math.abs(v)}</button>`).join('')}</div>
     ${k.err ? `<span role="alert" class="err">${esc(k.err)}</span>` : ''}
     <button class="btn bp" data-act="savekm">Save mileage</button>`, { label: 'Current mileage' });
 }
@@ -76,8 +93,8 @@ function fixSheet(c, ui) {
       : `<label class="btn bs" style="cursor:pointer">${ic('camera', { size: 18 })}Add a photo<input class="file" type="file" accept="image/*" aria-label="Add a photo" data-file="fixphoto" data-id="${esc(fx.id)}"></label>`}
     <label class="fld">Note<textarea class="inp" data-in="fxnote" data-id="${esc(fx.id)}" placeholder="What happens, when it started">${esc(fx.note)}</textarea></label>
     ${!done ? `<label class="fld">Cost when fixed${unitInput({ name: 'fxcost', value: ui.fxCost, unit: 'MAD', ph: 'Optional' })}<span class="cap" style="font-weight:400">Added to Costs as a repair</span></label>
-    <div class="g2"><button class="btn bd" data-act="fxdelete">${ui.fxDel ? 'Tap again to delete' : 'Delete'}</button><button class="btn bp" data-act="fxdone">Mark as fixed</button></div>`
-    : `<div class="g2"><button class="btn bd" data-act="fxdelete">${ui.fxDel ? 'Tap again to delete' : 'Delete'}</button><button class="btn bs" data-act="fxreopen">Not fixed yet</button></div>`}`);
+    <button class="btn bp" data-act="fxdone">Mark as fixed</button>`
+    : `<button class="btn bs" data-act="fxreopen">Not fixed yet</button>`}`, { actions: delBtn('fxdelete') });
 }
 
 function docSheet(c, ui) {
@@ -93,8 +110,8 @@ function docSheet(c, ui) {
   return sheet(ui, 'sh-doc', d.n, `
     <div style="background:var(--sf2);padding:24px 0;display:flex;justify-content:center">${url ? `<a href="${url}" target="_blank" rel="noopener" aria-label="Open the ${esc(d.n)} scan" style="display:block">${paper}</a>` : paper}</div>
     ${!url ? '<span class="cap" style="margin-top:-8px">The file itself is on the phone that saved it.</span>' : ''}
-    <div class="g2"><button class="btn bd" data-act="docremove">${ui.docDel ? 'Tap again to remove' : 'Remove'}</button><label class="btn bs" style="cursor:pointer">Replace scan<input class="file" type="file" accept="application/pdf,image/*" aria-label="Replace this scan" data-file="docreplace" data-id="${esc(d.id)}"></label></div>`,
-  { label: d.n, head: `<span class="col" style="gap:2px;min-width:0"><span class="sht">${esc(d.n)}</span><span class="cap mono ell">${esc(d.file)}</span></span>` });
+    <label class="btn bs" style="cursor:pointer">Replace scan<input class="file" type="file" accept="application/pdf,image/*" aria-label="Replace this scan" data-file="docreplace" data-id="${esc(d.id)}"></label>`,
+  { label: d.n, actions: delBtn('docremove', 'Remove'), head: `<span class="col" style="gap:2px;min-width:0"><span class="sht">${esc(d.n)}</span><span class="cap mono ell">${esc(d.file)}</span></span>` });
 }
 
 function setupSheet(c, ui) {
@@ -112,8 +129,11 @@ function remSheet(c, ui) {
   const r = ui.rem;
   const km = (name, label, value, ph) => `<label class="fld">${label}${unitInput({ name: 'rem', k: name, value, unit: 'km', ph, pad: 48, mode: 'numeric' })}</label>`;
   let body;
-  if (r.kind === 'oil' || r.kind === 'belt') {
-    body = km('every', 'Every', r.every, '10,000') + km('lastKm', 'Last done at', r.lastKm, '') + `<button class="btn bp" data-act="saverem">Save</button>`;
+  let actions = '';
+  if (r.kind === 'oil') {
+    body = `<span class="cap" style="font-size:15px">Every 10,000 km, normal and complet in turn</span>` + km('lastKm', 'Last done at', r.lastKm, '') + `<div class="fld">Which type was it ${seg([['normal', 'Normal'], ['complet', 'Complet']], r.type, 'remtype', 'Type of the last oil change')}</div><button class="btn bp" data-act="saverem">Save</button>`;
+  } else if (r.kind === 'belt') {
+    body = km('every', 'Every', r.every, '60,000') + km('lastKm', 'Last done at', r.lastKm, '') + `<button class="btn bp" data-act="saverem">Save</button>`;
   } else if (r.kind === 'vt' || r.kind === 'ins') {
     body = `<label class="fld">${r.kind === 'ins' ? 'Renews on' : 'Next one by'}<input class="inp" type="date" value="${esc(r.date)}" data-in="rem" data-k="date"></label><button class="btn bp" data-act="saverem">Save</button>`;
   } else if (r.kind === 'vig') {
@@ -123,10 +143,11 @@ function remSheet(c, ui) {
       <div class="g2"><label class="fld">Last done<input class="inp" type="date" value="${esc(r.date)}" data-in="rem" data-k="date"></label>
       <label class="fld">Mileage then${unitInput({ name: 'rem', k: 'lastKm', value: r.lastKm, unit: 'km', ph: fmt(c.car.km), pad: 40, mode: 'numeric' })}</label></div>
       ${r.err ? `<span role="alert" class="err">${esc(r.err)}</span>` : ''}
-      ${r.isNew ? `<button class="btn bp" data-act="saverem">Start tracking</button>` : `<div class="g2"><button class="btn bd" data-act="stoprem">Stop tracking</button><button class="btn bp" data-act="saverem">Save</button></div>`}`;
+      <button class="btn bp" data-act="saverem">${r.isNew ? 'Start tracking' : 'Save'}</button>`;
+    if (!r.isNew) actions = delBtn('stoprem', 'Remove');
   }
   const title = r.isNew ? `Track ${r.n.toLowerCase()}` : r.n;
-  return sheet(ui, 'sh-rem', title, body, { label: title });
+  return sheet(ui, 'sh-rem', title, body, { label: title, actions });
 }
 
 function pickSheet(c, ui) {
@@ -138,11 +159,13 @@ function pickSheet(c, ui) {
 
 function jobsSheet(c, ui) {
   const q = ui.jobQuery.trim().toLowerCase();
-  const groups = JOBS.map(([title, rows]) => ({ title, rows: rows.filter((j) => !q || j[1].toLowerCase().includes(q)) })).filter((g) => g.rows.length);
+  const groups = JOBS.map(([title, rows]) => ({ title, rows: rows.filter((j) => !['oil', 'oilf'].includes(j[0]) && (!q || j[1].toLowerCase().includes(q))) })).filter((g) => g.rows.length);
+  const oilPick = !isOil(ui.svc) && (!q || 'oil change vidange huile normal complet'.includes(q));
   const n = Object.values(ui.pickSel).filter(Boolean).length;
   return sheet(ui, 'sh-jobs', 'What was done?', `
     <span style="position:relative;display:block;flex:none">${ic('search', { size: 18, extra: 'style="position:absolute;left:14px;top:16px;color:var(--mu)"' })}<input class="inp" aria-label="Search jobs" value="${esc(ui.jobQuery)}" data-in="jobquery" placeholder="Search, e.g. brake pads" style="padding-left:42px"></span>
     <div style="flex:1;overflow-y:auto;margin:0 -20px;padding:0 20px;display:flex;flex-direction:column;gap:16px;scrollbar-width:none">
+      ${oilPick ? `<div style="display:flex;flex-direction:column;gap:8px" data-key="oilpick"><span class="lbl">Oil change</span><div class="g2" style="gap:8px">${[['normal', 'Oil, oil and air filters'], ['complet', 'Oil and 4 filters']].map(([t, hint]) => `<button data-act="pickoil" data-v="${t}" style="border:0;background:var(--sf2);min-height:72px;padding:12px 16px;display:flex;flex-direction:column;justify-content:center;gap:2px;text-align:left"><span style="font-size:17px;font-weight:500">${typeName(t)}</span><span class="cap">${hint}</span></button>`).join('')}</div></div>` : ''}
       ${groups.map((g) => `<div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">${esc(g.title)}</span><div style="background:var(--sf2)">
         ${g.rows.map((j, i) => {
           const added = !!ui.svc.data[j[0]];
@@ -150,7 +173,7 @@ function jobsSheet(c, ui) {
           return `<button class="row" data-act="picktoggle" data-id="${j[0]}" aria-pressed="${on}" style="border-top:${i ? '1px solid var(--ln)' : '0'};min-height:48px">${chk(on)}<span class="grow" style="font-weight:${on ? 600 : 400}">${esc(j[1])}</span>${added ? '<span class="cap">Added</span>' : ''}</button>`;
         }).join('')}
       </div></div>`).join('')}
-      ${!groups.length ? '<p class="cap" style="margin:8px 4px;font-size:15px">No match, pick “Other repair” and describe it</p>' : ''}
+      ${!groups.length && !oilPick ? '<p class="cap" style="margin:8px 4px;font-size:15px">No match, pick “Other repair” and describe it</p>' : ''}
     </div>
     <button class="btn ${n ? 'bp' : 'bs'}" data-act="addpicked" style="flex:none">${n ? `Add ${n}${n > 1 ? ' jobs' : ' job'}` : 'Select what was done'}</button>`,
   { label: 'What was done', style: 'overflow:hidden;height:min(760px,calc(var(--app-h,100svh) - 24px))' });
@@ -166,7 +189,7 @@ function jobSheet(c, ui) {
     <div class="g2">${JOB_FIELDS[j.t].map((f) => field(f, d[f[0]] || '', 'jobf')).join('')}</div>
     <div style="border-top:1px solid var(--ln);padding-top:16px;display:flex;flex-direction:column;gap:12px">
       <div style="display:flex;align-items:center;gap:12px">
-        <span class="col grow"><span style="font-size:16px;font-weight:500">Remind me next time</span><span class="cap">${d.remOn ? (j.every ? 'Suggested interval, change it to match your booklet' : 'Set how often you want a reminder') : 'Off for this job'}</span></span>
+        <span class="col grow"><span style="font-size:16px;font-weight:500">Remind me next time</span>${d.remOn ? '' : '<span class="cap">Off</span>'}</span>
         ${sw(!!d.remOn, 'Remind me next time', 'jobrem')}
       </div>
       ${d.remOn ? `<div class="rowin" data-key="job-every" style="display:flex;gap:8px;align-items:center">
@@ -175,7 +198,7 @@ function jobSheet(c, ui) {
         ${seg([['km', 'km'], ['months', 'months']], d.unit, 'jobunit', 'Unit', 'width:150px;flex:none')}
       </div>` : ''}
     </div>
-    <div class="g2" style="margin-top:4px"><button class="btn bd" data-act="jobremove">Remove</button><button class="btn bp" data-act="closejob">Done</button></div>`, { label: j.n });
+    <button class="btn bp" style="margin-top:4px" data-act="closejob">Done</button>`, { label: j.n, actions: delBtn('jobremove', 'Remove') });
 }
 
 function carSheet(c, ui) {
@@ -184,10 +207,8 @@ function carSheet(c, ui) {
     <label class="fld">Car<input class="inp" value="${esc(k.name)}" data-in="carform" data-k="name" placeholder="e.g. Dacia Sandero"></label>
     <label class="fld">Details<input class="inp" value="${esc(k.sub)}" data-in="carform" data-k="sub" placeholder="Optional, e.g. 2019 · 1.5 dCi"></label>
     <label class="fld">Mileage now${unitInput({ name: 'carform', k: 'km', value: k.km, unit: 'km', pad: 48, mode: 'numeric' })}</label>
-    <div class="g2">
-      <label class="fld">Last oil change at${unitInput({ name: 'carform', k: 'oilAt', value: k.oilAt, unit: 'km', pad: 44, mode: 'numeric' })}</label>
-      <label class="fld">Change every${unitInput({ name: 'carform', k: 'oilEvery', value: k.oilEvery, unit: 'km', pad: 44, mode: 'numeric' })}</label>
-    </div>
+    <label class="fld">Last oil change at${unitInput({ name: 'carform', k: 'oilAt', value: k.oilAt, unit: 'km', pad: 44, mode: 'numeric' })}</label>
+    <div class="fld">Which type was it ${seg([['normal', 'Normal'], ['complet', 'Complet']], k.oilType, 'cartype', 'Type of the last oil change')}</div>
     ${k.err ? `<span role="alert" class="err">${esc(k.err)}</span>` : ''}
     <button class="btn bp" data-act="savecar">Save</button>`, { label: 'Your car' });
 }
@@ -204,7 +225,7 @@ function syncSheet(c, ui) {
     </div>
     <button class="btn bs" data-act="syncnow">${ic('sync', { size: 18 })}Sync now</button>
     ${f.invite ? `<label class="fld rowin" data-key="invite">Code for your other phone<textarea class="inp mono" readonly style="height:96px;font-size:13px;word-break:break-all" aria-label="Sync code">${esc(inviteCode())}</textarea><span class="cap" style="font-weight:400">It contains your token. Send it privately.</span></label><button class="btn bs" data-act="copyinvite">Copy code</button>` : `<button class="btn bs" data-act="showinvite">Invite another phone</button>`}
-    <button class="btn bd" data-act="syncoff">Turn sync off</button>`;
+    <button class="btn bs" style="color:#FF7A90" data-act="syncoff">Turn sync off</button>`;
   } else {
     body = `<span class="cap" style="font-size:14px;line-height:1.5">Keep your data in a private GitHub repo so two phones share one car. Create a private repo, then a fine-grained token with <b>Contents: Read and write</b> on that repo only.</span>
     <label class="fld">GitHub user<input class="inp" value="${esc(f.owner)}" data-in="syncf" data-k="owner" placeholder="your-username" autocapitalize="off" autocomplete="off" spellcheck="false"></label>

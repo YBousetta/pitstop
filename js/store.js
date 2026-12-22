@@ -29,8 +29,15 @@ function normalize(data) {
   return d;
 }
 
+// One untouched copy of whatever was saved before edit and delete existed, in case anything goes wrong.
+try {
+  const raw = localStorage.getItem(DATA_KEY);
+  if (raw && !localStorage.getItem(DATA_KEY + '.before-v13')) localStorage.setItem(DATA_KEY + '.before-v13', raw);
+} catch {}
+
 export const DEFAULT_DEVICE = {
   name: '',
+  drafts: {}, // unfinished forms
   sync: null, // { owner, repo, path, token }
   notif: { all: false, oil: true, papers: true, fixes: true, km: true },
   lead: '30 days',
@@ -105,6 +112,29 @@ function drop(coll, id) {
   store.data[coll][id] = touch({ ...cur, deleted: true });
   emit(true);
 }
+
+// Run a change and get back a function that undoes exactly what it touched.
+export function transaction(fn) {
+  const before = JSON.parse(JSON.stringify(store.data));
+  fn();
+  const changed = [];
+  for (const c of COLLECTIONS) {
+    for (const [id, now] of Object.entries(store.data[c])) {
+      if (JSON.stringify(before[c][id]) !== JSON.stringify(now)) changed.push([c, id, before[c][id]]);
+    }
+  }
+  return () => {
+    for (const [c, id, was] of changed) store.data[c][id] = touch(was ? { ...was } : { ...store.data[c][id], deleted: true });
+    emit(true);
+  };
+}
+
+// Write a whole record, dropping fields the new version no longer has.
+export function replaceRecord(rec) {
+  store.data.records[rec.id] = touch({ ...rec });
+  emit(true);
+}
+export const removeReading = (id) => drop('readings', id);
 
 export const live = (map) => Object.values(map || {}).filter((r) => !r.deleted);
 

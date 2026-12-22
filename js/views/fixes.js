@@ -11,7 +11,7 @@ export function whenCards(cur, oilDue, act) {
     ${FIX_WHENS.map(([k, label, hint]) => {
       const on = cur === k;
       const col = k === 'any' ? 'var(--mu)' : colors[k];
-      return `<button class="wopt" role="radio" aria-checked="${on}" data-act="${act}" data-v="${k}" style="border-color:${on ? 'var(--tx)' : 'var(--ln)'};background:${on ? 'var(--sf2)' : 'var(--sf)'}">
+      return `<button class="wopt glow" role="radio" aria-checked="${on}" data-act="${act}" data-v="${k}" style="border-color:${on ? 'var(--ac)' : 'var(--ln)'}">
         <span style="margin-bottom:4px;display:flex">${pathIcon(FIX_ICON[k], col)}</span>
         <span style="font-size:14px;font-weight:500">${label}</span>
         <span class="cap" style="font-size:12px">${k === 'oil' ? `At ${oilDue.toLocaleString('en-US')} km` : hint}</span>

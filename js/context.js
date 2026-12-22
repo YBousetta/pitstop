@@ -1,7 +1,8 @@
 // Builds everything the views need from stored data. Pure: no DOM, no side effects.
 import { store, car as getCar, fixes, fills, records, readings, parts, docs, scans } from './store.js';
 import { oilState, kmPerDay, fuelStats, monthTotal, buildReminders, needsText, costTotals } from './predict.js';
-import { todayISO, fdRel, fdS } from './util.js';
+import { todayISO } from './util.js';
+import { kmEstimate, agoText, quickAmounts } from './visits.js';
 
 export const DOC_DEFS = [
   ['carte-grise', 'Carte grise', 'Registration document'],
@@ -13,7 +14,7 @@ export const DOC_DEFS = [
 const NAV_CLASS = { tab: 'nav-tab', push: 'nav-push', pop: 'nav-pop', modal: 'nav-modal' };
 export const navClassFor = (nav) => NAV_CLASS[nav] || '';
 
-const BACK = { home: 'Home', settings: 'Settings', fix: 'Fixes', costs: 'Costs', reminders: 'Upcoming' };
+const BACK = { home: 'Home', settings: 'Settings', fix: 'Fixes', costs: 'Costs', reminders: 'Reminders' };
 
 export function derive(ui, today = todayISO()) {
   const car = getCar();
@@ -33,7 +34,7 @@ export function derive(ui, today = todayISO()) {
   c.fixes = allFixes;
   c.scans = scans();
 
-  c.oil = oilState(car);
+  c.oil = oilState(car, allRecords);
   c.perDay = kmPerDay(allReadings, today);
   c.fuel = fuelStats(allFills);
   c.lastFill = allFills.reduce((a, f) => (!a || f.date > a.date || (f.date === a.date && f.km >= a.km) ? f : a), null);
@@ -55,9 +56,14 @@ export function derive(ui, today = todayISO()) {
   c.openAny = c.open.filter((f) => f.when !== 'soon' && f.when !== 'oil');
   c.openOil = [...c.openSoon, ...c.openNext];
 
-  // Latest odometer reading, for the "Updated ..." line
+  // Age of the latest odometer entry
   const last = allReadings[allReadings.length - 1];
-  c.kmUpdated = !last ? 'Not updated yet' : last.date === today ? 'Updated today' : fdRel(last.date, today) === 'Yesterday' ? 'Updated yesterday' : `Updated ${fdS(last.date)}`;
+  c.kmDate = last?.date || '';
+  c.km = kmEstimate(car.km, c.perDay, c.kmDate, today);
+  c.kmOld = c.km.age >= 14;
+  c.kmUpdated = !last ? 'Not updated yet' : `Updated ${agoText(c.km.age)}`;
+  c.quick = quickAmounts(allFills);
+  c.fillById = Object.fromEntries(allFills.map((f) => [f.id, f]));
 
   // Costs
   c.year = Number(today.slice(0, 4));

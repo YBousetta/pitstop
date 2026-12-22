@@ -16,6 +16,18 @@ test('oil: km left, overdue and percentage', () => {
   assert.equal(late.left, 0);
 });
 
+test('oil: the next one is 10,000 km after the last, of the other type', () => {
+  assert.deepEqual([oilState(car).type, oilState(car).due], ['complet', 130000]);
+  const rec = { id: 'c_1', kind: 'Service', order: ['oil', 'oilf', 'airf', 'fuelf', 'cabf'], oil: 'complet', km: 130000, createdAt: 5 };
+  assert.deepEqual([oilState({ ...car, km: 130000 }, [rec]).type, oilState({ ...car, km: 130000 }, [rec]).due], ['normal', 140000]);
+});
+
+test('fuel: two fill-ups at the same mileage are added together', () => {
+  const s = fuelStats([{ km: 1000, l: 30 }, { km: 1000, l: 10 }, { km: 1500, l: 20 }]);
+  assert.equal(s.count, 1);
+  assert.equal(Math.round(s.avg * 10) / 10, 6); // (10 + 20) litres over 500 km
+});
+
 test('km a day needs a week of readings', () => {
   const r = [{ date: '2026-12-01', km: 1000 }, { date: '2026-12-04', km: 1100 }];
   assert.equal(kmPerDay(r, '2026-12-05'), null);
@@ -64,10 +76,12 @@ test('intervals typed by a person', () => {
 test('reminders: oil soon, vignette in window, missing info flagged', () => {
   const far = Object.fromEntries(buildReminders({ car, today: '2026-12-18' }).map((r) => [r.id, r]));
   assert.equal(far.vig.group, 'later', '44 days is outside a 30 day window');
-  assert.equal(far.vig.v, 'Jan 2027');
+  assert.equal(far.vig.v, 'in 44 days');
   const rows = buildReminders({ car: { ...car, km: 129000 }, today: '2027-01-10' });
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.equal(by.oil.group, 'soon');
+  assert.equal(by.oil.n, 'Oil change, complet');
+  assert.equal(by['oil-next'].r, 'At 140,000 km');
   assert.equal(by.vig.group, 'soon');
   assert.equal(by.vig.v, '21 days');
   assert.equal(by.ins.group, 'info');

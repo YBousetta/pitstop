@@ -1,5 +1,6 @@
 // Home: fuel pump, odometer, coming up, oil jug.
 import { esc, fmt, fdRel } from '../util.js';
+import { OIL_KM, typeName } from '../visits.js';
 import { ic, I, pathIcon, FIX_ICON } from '../icons.js';
 import { pump, speedGauge, oilJug } from '../art.js';
 import { whenIn } from '../predict.js';
@@ -28,13 +29,13 @@ export function homeView(c) {
   const { car, oil, perDay, fuel, lastFill } = c;
   const tone = oil.overdue ? 'overdue' : c.oilRow.tone;
   const oilColor = oil.overdue ? '#C9473A' : '#C98A2E';
-  const frac = oil.overdue ? 0.04 : Math.max(0.04, Math.min(1, (oil.due - car.km) / car.oilEvery));
+  const frac = oil.overdue ? 0.04 : Math.max(0.04, Math.min(1, (oil.due - car.km) / OIL_KM));
   const jugH = 108 * frac;
   const price = lastFill?.price ? String(lastFill.price) : '–';
   const gaugeRot = `rotate(${-120 + 2 * Math.max(0, Math.min(120, perDay || 0))}deg)`;
   const oilSub = oil.overdue
-    ? `Oil change was due at ${fmt(oil.due)} km`
-    : perDay ? `Oil change in about ${whenIn(oil.left, perDay)}` : `Oil change in ${fmt(oil.left)} km`;
+    ? `${typeName(oil.type)} · was due at ${fmt(oil.due)} km`
+    : perDay ? `${typeName(oil.type)} · in about ${whenIn(oil.left, perDay)}` : `${typeName(oil.type)} oil change`;
 
   return `<div data-key="home" class="${c.navClass}" style="display:flex;flex-direction:column;gap:16px">
     <div style="display:flex;align-items:center;gap:8px;padding-top:4px">
@@ -83,14 +84,14 @@ export function homeView(c) {
         </div>
       </div>
       <div class="sep" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px">
-        <span class="cap">${esc(c.kmUpdated)}</span>
-        <button class="bsm bs" data-act="openkm">Update km</button>
+        <span class="cap" style="display:flex;align-items:center;gap:6px;color:${c.kmOld ? 'var(--wf)' : 'var(--mu)'};font-weight:${c.kmOld ? 500 : 400}">${c.kmOld ? ic('clock', { size: 16, sw: 2, join: true }) : ''}${esc(c.kmUpdated)}</span>
+        <button class="bsm ${c.kmOld ? 'bp' : 'bs'}" data-act="openkm">Update km</button>
       </div>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 -8px">
       <span class="lbl">Coming up</span>
-      <button class="link" data-act="go" data-to="reminders" data-nav="tab">See all</button>
+      <button class="link" data-act="go" data-to="reminders" data-nav="push">See all</button>
     </div>
 
     ${!c.showOilCard && !c.soonRows.length ? `<div class="card glow" style="padding:16px;display:flex;align-items:center;gap:12px">${ic('check', { size: 18, extra: 'style="flex-shrink:0;color:var(--s2)"' })}<span class="cap" style="font-size:15px;color:var(--t2)">Nothing due within ${esc(c.dev.lead)} or ${esc(c.dev.leadKm)}</span></div>` : ''}
@@ -109,7 +110,7 @@ export function homeView(c) {
         ${c.openOil.map((f) => `<span style="display:flex;align-items:center;gap:8px;font-size:15px">${pathIcon(f.when === 'soon' ? FIX_ICON.soon : FIX_ICON.oil, f.when === 'soon' ? 'var(--dbar)' : 'var(--wbar)')}${esc(f.t)}</span>`).join('')}
       </button>` : ''}
       <div class="sep" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px">
-        <span class="cap">${oil.overdue ? `Every ${fmt(car.oilEvery)} km` : `Due at ${fmt(oil.due)} km`}</span>
+        <span class="cap">${oil.overdue ? `Every ${fmt(OIL_KM)} km` : `Due at ${fmt(oil.due)} km`}</span>
         <button class="bsm bs" data-act="logoil">Log oil change</button>
       </div>
     </div>` : ''}

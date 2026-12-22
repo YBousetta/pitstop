@@ -34,6 +34,10 @@ const P = {
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19.5 11a3.5 3.5 0 0 1-.5 7z"/>',
   download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  calendarSharp: '<path d="M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4"/>',
+  snap: '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/>',
+  pencil: '<path d="M4 20v-4L16 4l4 4L8 20z"/>',
+  clock: '<path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 3"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 

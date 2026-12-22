@@ -1,6 +1,6 @@
 // Reusable pieces of markup: segmented control, switch, sheet frame, form fields.
 import { esc } from '../util.js';
-import { I } from '../icons.js';
+import { I, ic } from '../icons.js';
 
 // options: [[value, label], ...]. `act` receives data-v on click.
 export function seg(options, cur, act, label, style = '') {
@@ -19,11 +19,11 @@ export const chk = (on) =>
   `<span class="chk" style="background:${on ? 'var(--ink)' : 'transparent'};border-color:${on ? 'var(--ink)' : 'var(--dash)'}">${I.check(13, 2, on ? 'var(--onink)' : 'transparent')}</span>`;
 
 // A bottom sheet over a scrim. `key` makes its entrance animation play once.
-export function sheet(ui, key, title, body, { label, sub = '', style = '', head } = {}) {
+export function sheet(ui, key, title, body, { label, style = '', head, actions = '' } = {}) {
   return `<div class="scrim fade${ui.closing ? ' out' : ''}" data-key="${key}" data-act="scrim">
     <div role="dialog" aria-label="${esc(label || title)}" class="sh sheet" style="${style}">
       <span class="grab"></span>
-      <div class="shh">${head || `<span class="sht">${esc(title)}</span>`}<button class="x" data-act="closesheet" aria-label="Close">${I.close}</button></div>
+      <div class="shh">${head || `<span class="sht">${esc(title)}</span>`}${actions}<button class="x" data-act="closesheet" aria-label="Close">${I.close}</button></div>
       ${body}
     </div>
   </div>`;
@@ -44,3 +44,11 @@ export const warnBox = (icon, bg, fg) =>
   `<span aria-hidden="true" style="width:40px;height:40px;flex-shrink:0;background:${bg};color:${fg};display:flex;align-items:center;justify-content:center">${icon}</span>`;
 
 export const pageTitle = (t, extra = '') => `<h1 class="h1" style="padding-top:8px;${extra}">${esc(t)}</h1>`;
+
+// Small header buttons, next to close.
+export const delBtn = (act, label = 'Delete', data = '') => `<button class="bsm bdel" data-act="${act}" ${data}>${ic('trash', { size: 18, join: true })}${label}</button>`;
+export const rcptBtn = (kind, done) =>
+  `<label class="bsm bs hbtn" data-key="rcpt-${kind}">${ic('snap', { size: 18, join: true })}${done ? 'Added' : 'Receipt'}<input class="file" type="file" accept="image/*" aria-label="Fill in from a receipt photo" data-file="rcpt" data-kind="${kind}"></label>`;
+
+export const draftLine = () =>
+  `<div class="draftline" data-key="draftline"><span style="color:var(--ac);display:flex">${ic('pencil', { size: 18, join: true })}</span><span class="grow">Unfinished</span><button class="bsm bs" data-act="startover" style="background:var(--sf);padding:0 12px;font-size:14px">Start over</button></div>`;

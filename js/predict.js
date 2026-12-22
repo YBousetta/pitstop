@@ -1,5 +1,6 @@
 // The numbers behind the screens. Pure functions: easy to test, no DOM.
 import { addDays, addMonths, daysBetween, fd, fMonthYear, fmt, intOf, parseISO, toISO } from './util.js';
+import { OIL_KM, lastOil, otherType } from './visits.js';
 
 export const LEAD_DAYS = { '1 week': 7, '2 weeks': 14, '30 days': 30 };
 export const leadDays = (lead) => LEAD_DAYS[lead] || 30;
@@ -7,12 +8,14 @@ export const leadKmN = (s) => intOf(s) || 1500;
 
 // ---------- oil ----------
 
-export function oilState(car) {
-  const due = car.oilAt + car.oilEvery;
+// The next oil change is 10,000 km after the last one, of the other type (normal, then complet).
+export function oilState(car, records = []) {
+  const last = lastOil(car, records);
+  const due = last.km + OIL_KM;
   const raw = due - car.km;
   const overdue = raw <= 0;
   const left = Math.max(0, raw);
-  return { due, overdue, left, over: Math.max(0, -raw), pct: Math.min(1, left / car.oilEvery) };
+  return { due, overdue, left, over: Math.max(0, -raw), pct: Math.min(1, left / OIL_KM), type: otherType(last.type), lastKm: last.km, lastType: last.type };
 }
 
 // ---------- driving ----------
@@ -29,12 +32,18 @@ export function kmPerDay(readings, today) {
   return Math.max(1, Math.round((z.km - a.km) / span));
 }
 
-// L/100 km between consecutive fill-ups (assumes you fill up each time, like the design).
+// L/100 km: litres add up over every fill-up until the mileage moves, then are divided by that distance.
+// The average covers the last five such results.
 export function fuelStats(fills) {
   const pairs = [];
+  let litres = 0;
   for (let i = 1; i < fills.length; i++) {
+    litres += fills[i].l || 0;
     const d = fills[i].km - fills[i - 1].km;
-    if (d > 0 && fills[i].l > 0) pairs.push((fills[i].l / d) * 100);
+    if (d > 0) {
+      if (litres > 0) pairs.push((litres / d) * 100);
+      litres = 0;
+    }
   }
   const recent = pairs.slice(-5);
   const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
@@ -143,19 +152,24 @@ export function buildReminders({ car, parts = [], records = [], today, lead = '3
   const winKm = leadKmN(leadKm);
   const rows = [];
 
-  const o = oilState(car);
+  const o = oilState(car, records);
   const oilTone = o.overdue ? 'overdue' : o.left <= winKm ? 'soon' : 'ok';
   rows.push({
-    id: 'oil', kind: 'oil', n: 'Oil change', r: `Every ${fmt(car.oilEvery)} km`, tone: oilTone,
+    id: 'oil', kind: 'oil', n: `Oil change, ${o.type}`, r: `At ${fmt(o.due)} km`, tone: oilTone,
     group: oilTone === 'ok' ? 'later' : 'soon',
-    v: o.overdue ? `${fmt(o.over)} km over` : `${fmt(o.left)} km left`,
+    v: o.overdue ? `${fmt(o.over)} km over` : `in ${fmt(o.left)} km`,
     dot: oilTone === 'overdue' ? DOT.overdue : oilTone === 'soon' ? DOT.soon : 'var(--okd)',
     vc: o.overdue ? 'var(--df)' : 'var(--tx)',
-    editEvery: `${fmt(car.oilEvery)} km`, editLast: car.oilAt,
+  });
+  rows.push({
+    id: 'oil-next', kind: 'oil', n: `Oil change, ${o.lastType}`, r: `At ${fmt(o.due + OIL_KM)} km`, tone: 'ok', group: 'later',
+    v: `in ${fmt(o.due + OIL_KM - car.km)} km`, dot: DOT.ok, vc: 'var(--mu)',
   });
 
   const vg = nextVignette(today, records);
-  rows.push(dateRow({ id: 'vig', kind: 'vig', n: `Vignette ${vg.year}`, r: 'By 31 Jan' }, vg.due, today, win));
+  const vig = dateRow({ id: 'vig', kind: 'vig', n: `Vignette ${vg.year}`, r: 'By 31 Jan' }, vg.due, today, win);
+  if (vig.tone === 'ok') vig.v = `in ${daysBetween(today, vg.due)} days`;
+  rows.push(vig);
 
   const papers = [
     ['vt', 'Visite technique', car.vtDate],

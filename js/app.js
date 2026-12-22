@@ -1,32 +1,40 @@
 // The app: state, navigation, event handling and every save flow.
 import {
-  store, saveDevice, subscribe, car as getCar, saveCar, setKm, addReading, correctKm, addFix, patchFix, removeFix, restoreFix,
-  addFill, addRecord, savePart, removePart, saveDoc, removeDoc, addScan, removeRecord, fixes as allFixes, parts as allParts,
+  store, saveDevice, subscribe, car as getCar, saveCar, setKm, addReading, correctKm, addFix, patchFix, removeFix,
+  addRecord, savePart, removePart, saveDoc, removeDoc, addScan, removeRecord, records as allRecords, fixes as allFixes,
+  parts as allParts, transaction,
 } from './store.js';
 import { derive, navClassFor, DOC_DEFS } from './context.js';
 import { morph } from './morph.js';
-import { esc, fmt, num, intOf, isISO, todayISO, fd, fdS, uid, slug, addMonths } from './util.js';
+import { esc, fmt, intOf, isISO, todayISO, fd, uid, slug } from './util.js';
 import { ic, I } from './icons.js';
-import { JOB, REPAIR_JOBS, PAY_FIELDS, PAY_LEADS, UNTRACKED } from './catalog.js';
+import { JOB } from './catalog.js';
 import { dieselFor } from './fuelprices.js';
-import { parseEvery, everyLabel, parseReport, parseReadings, leadDays } from './predict.js';
+import { parseEvery, everyLabel, parseReport, parseReadings, leadDays, oilState } from './predict.js';
+import {
+  money, oilForm, emptyForm, editSvcForm, isOil, setOilType, toggleJob, lastSame, saveVisit, svcDirty,
+  payForm, editPayForm, blankPayFields, payDirty, savePayment, fuelForm, editFuelForm, fuelDirty, saveFill, deleteEntry, deleteText,
+} from './forms.js';
+import { receiptReader } from './receipt.js';
 import { startSync, syncNow, syncState, onSyncChange, connect, disconnect, parseInvite } from './sync.js';
-import { putFile, delFile, load, forget, shrinkImage, urlFor } from './files.js';
+import { putFile, getFile, delFile, load, forget, shrinkImage, urlFor } from './files.js';
 import { homeView } from './views/home.js';
 import { fixesView } from './views/fixes.js';
 import { costsView } from './views/costs.js';
-import { upcomingView } from './views/upcoming.js';
+import { remindersView } from './views/reminders.js';
 import { settingsView, notifsView, papersView, scanView } from './views/settings.js';
 import { logModal, payModal, welcomeModal } from './views/modals.js';
 import { sheetsView } from './views/sheets.js';
+import { confirmView, receiptView } from './views/overlays.js';
+import { recordMeta, entryTitle } from './visits.js';
 
 const root = document.getElementById('app');
-const TAB_SCREENS = ['home', 'fix', 'costs', 'reminders'];
+const TAB_SCREENS = ['home', 'fix', 'costs'];
 const SCREENS = {
   home: (c) => homeView(c),
   fix: (c, u) => fixesView(c, u),
   costs: (c, u) => costsView(c, u),
-  reminders: (c) => upcomingView(c),
+  reminders: (c) => remindersView(c),
   settings: (c) => settingsView(c),
   notifs: (c) => notifsView(c),
   glovebox: (c) => papersView(c),
@@ -43,16 +51,16 @@ const ui = {
   fixText: '', fixWhen: 'any', fixOpen: false, showDone: true,
   year: String(new Date().getFullYear()), hf: 'All',
   svc: null, pay: null, fuel: null, km: null, setup: null, rem: null, carForm: null,
-  jobQuery: '', pickSel: {}, fxCost: '', fxDel: false, docDel: false,
+  jobQuery: '', pickSel: {}, fxCost: '', confirm: null, rcpt: null, tabDir: 1,
   syncForm: { owner: '', repo: '', token: '', code: '', err: '', busy: false, invite: false },
-  welcome: { name: '', sub: '', km: '', oilAt: '', oilEvery: '', code: '', err: '' },
+  welcome: { name: '', sub: '', km: '', oilAt: '', oilType: 'normal', code: '', err: '' },
   scan: blankScan(), toast: null, debug: false,
 };
 
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '12';
+const BUILD = '13';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -150,18 +158,20 @@ function measure() {
 
 // ---------------------------------------------------------------- render
 
+// Floating glass bar with a highlight that slides to the chosen icon, and a separate Add button.
+const TABS = [['home', 'Home', 'home'], ['fix', 'Fixes', 'wrench'], ['costs', 'Costs', 'bars']];
 function tabsHtml(c, screen = ui.screen) {
-  const tab = (id, label, icon, extra = '') => {
-    const on = screen === id;
-    return `<button class="tab" data-act="tab" data-to="${id}" aria-label="${label}" ${on ? 'aria-current="page"' : ''} style="color:${on ? 'var(--tx)' : 'var(--mu)'};font-weight:${on ? 600 : 500}">${ic(icon, { size: 22 })}<span>${label}</span>${extra}</button>`;
-  };
-  const badge = c.open.length ? `<span aria-hidden="true" style="position:absolute;top:4px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;background:var(--ac);color:var(--onac);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center">${c.open.length}</span>` : '';
-  const dot = c.alarm ? `<span aria-hidden="true" style="position:absolute;top:8px;left:calc(50% + 8px);width:8px;height:8px;background:var(--${c.alarm})"></span>` : '';
-  return `<nav class="tabs" data-key="tabs" aria-label="Main">
-    ${tab('home', 'Home', 'home')}${tab('fix', 'Fixes', 'wrench', badge)}
-    <button class="tab" data-act="openadd" aria-label="Add"><span class="fab">${I.plus(24, 2)}</span></button>
-    ${tab('costs', 'Costs', 'bars')}${tab('reminders', 'Upcoming', 'calendar', dot)}
-  </nav>`;
+  const i = Math.max(0, TAB_SCREENS.indexOf(screen));
+  // the front edge of the pane leads, the back edge follows
+  const move = (ui.tabDir < 0 ? ['--nl .28s', '--nr .5s'] : ['--nr .28s', '--nl .5s']).map((x) => `${x} cubic-bezier(.4,0,.1,1)`).join(', ');
+  const open = c.open.length;
+  return `<div class="navfade" data-key="navfade" aria-hidden="true"></div>
+  <nav class="tabs glass" data-key="tabs" aria-label="Main">
+    ${TABS.map(([id, label, icon]) => `<button class="tab" data-act="tab" data-to="${id}" aria-label="${id === 'fix' && open ? `${label}, ${open} open` : label}" ${screen === id ? 'aria-current="page"' : ''}>${ic(icon, { size: 22 })}</button>`).join('')}
+    <span class="tab-hl" aria-hidden="true" style="--nl:${4 + 52 * i}px;--nr:${108 - 52 * i}px;transition:${move}">${TABS.map(([, , icon]) => `<span>${ic(icon, { size: 22 })}</span>`).join('')}</span>
+    ${open ? `<span class="tab-n num" aria-hidden="true">${open}</span>` : ''}
+  </nav>
+  <button class="addb glass" data-key="addb" data-act="openadd" aria-label="Add">${I.plus(22, 2)}</button>`;
 }
 
 function render() {
@@ -181,6 +191,7 @@ function render() {
     if (ui.modal === 'log' && ui.svc) html += logModal(c, ui);
     if (ui.modal === 'pay' && ui.pay) html += payModal(c, ui);
     html += sheetsView(c, ui);
+    html += receiptView(ui) + confirmView(ui);
   }
   if (ui.debug) {
     html += `<div class="dbg" data-key="dbg"><pre>${esc(measure())}</pre><div class="g2"><button class="bsm bs" data-act="dbgtick">Test haptic</button><button class="bsm bs" data-act="dbglayout">Layout: ${savedLayout() || 'auto'}</button></div><button class="bsm bs" data-act="dbgclose">Close</button></div>`;
@@ -226,7 +237,7 @@ function toast(msg, undo) {
 
 // ---------------------------------------------------------------- navigation
 
-const PUSH_SCREENS = ['settings', 'notifs', 'glovebox', 'scan'];
+const PUSH_SCREENS = ['reminders', 'settings', 'notifs', 'glovebox', 'scan'];
 const CHILD_SCREENS = ['notifs', 'glovebox', 'scan'];
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const easeOut = (k) => 1 - Math.pow(1 - k, 4);
@@ -241,7 +252,7 @@ let ignorePop = 0;
 
 const topEl = () => root.querySelector('.scroll');
 const backTarget = () => ui.prev || (CHILD_SCREENS.includes(ui.screen) ? 'settings' : 'home');
-const canBack = () => PUSH_SCREENS.includes(ui.screen) && !ui.sheet && !ui.modal && !ui.closing && !ui.mclosing;
+const canBack = () => PUSH_SCREENS.includes(ui.screen) && !ui.sheet && !ui.modal && !ui.confirm && !ui.closing && !ui.mclosing;
 
 function release() {
   busy = false;
@@ -293,6 +304,7 @@ function go(to, nav = 'tab') {
   const from = ui.screen;
   const slide = nav === 'push' && !reduced() && !busy;
   if (slide) mountPeek(from);
+  if (TAB_SCREENS.includes(from) && TAB_SCREENS.includes(to)) ui.tabDir = TAB_SCREENS.indexOf(to) < TAB_SCREENS.indexOf(from) ? -1 : 1;
   ui.prev = nav === 'push' ? from : null;
   ui.screen = to;
   ui.nav = nav;
@@ -444,11 +456,17 @@ function haptic(ms = 8) {
   } catch {}
 }
 
+// A sheet or form opening covers where the toast sits; only an Undo is worth keeping on top of it.
+function clearNotice() {
+  if (ui.toast && !ui.toast.undo) {
+    clearTimeout(toastTimer);
+    ui.toast = null;
+  }
+}
 function openSheet(type, extra = {}) {
+  clearNotice();
   ui.sheet = { type, ...extra };
   ui.closing = false;
-  ui.fxDel = false;
-  ui.docDel = false;
   render();
 }
 function closeSheet(after) {
@@ -463,6 +481,7 @@ function closeSheet(after) {
   }, 200);
 }
 function openModal(kind) {
+  clearNotice();
   ui.sheet = null;
   ui.modal = kind;
   ui.nav = 'modal';
@@ -487,40 +506,6 @@ function closeModal() {
 
 const car = () => getCar();
 const text = (v) => String(v ?? '').trim();
-const money = (v) => {
-  const n = num(v);
-  return isNaN(n) ? 0 : n;
-};
-
-function jobData(id) {
-  const j = JOB[id];
-  const c = car();
-  const every = id === 'oil' ? c.oilEvery : id === 'belt' ? c.beltEvery || 0 : j.every;
-  return { price: '', spec: '', qty: '', brand: '', size: '', what: '', warranty: '', axle: 'Front', remOn: id === 'oil' || every > 0, every: every ? String(every) : '', unit: j.unit };
-}
-
-function openLog(first) {
-  const c = car();
-  ui.svc = { order: [], data: {}, where: 'garage', labor: '', garage: '', date: todayISO(), km: String(c.km), ticks: {}, receipt: null };
-  if (first) {
-    ui.svc.order.push(first);
-    ui.svc.data[first] = jobData(first);
-  }
-  openModal('log');
-}
-
-function openPay(type = 'ins') {
-  ui.pay = { type: '', f: {}, rem: true, lead: '2 weeks', err: '' };
-  setPayType(type);
-  openModal('pay');
-}
-function setPayType(type) {
-  const c = car();
-  ui.pay.type = type;
-  ui.pay.err = '';
-  ui.pay.f = { paid: todayISO(), amt: '', who: '', until: '', what: '' };
-  if (type === 'ins' && c.insDate) ui.pay.f.until = '';
-}
 
 function shareText(text, title) {
   if (navigator.share) return navigator.share({ title, text }).catch(() => {});
@@ -540,8 +525,9 @@ function download(name, blob) {
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 function exportCsv() {
+  const c = derive(ui);
   const rows = [['Date', 'Type', 'What', 'Details', 'MAD', 'Km']];
-  store.data && Object.values(store.data.records).filter((r) => !r.deleted).sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((r) => rows.push([r.date, r.kind, r.title, r.meta || '', r.cost || 0, r.km || '']));
+  [...c.records].reverse().forEach((r) => rows.push([r.date, r.kind, entryTitle(r), recordMeta(r, c.fillById[r.fillId], '').split(' · ').slice(1).join(' · '), r.cost || 0, r.km || '']));
   const text = rows.map((r) => r.map(csvCell).join(',')).join('\n');
   const blob = new Blob(['\ufeff' + text], { type: 'text/csv' });
   const name = `pitstop-costs-${todayISO()}.csv`;
@@ -557,27 +543,174 @@ function backup() {
   toast('Backup downloaded');
 }
 
+// ---------------------------------------------------------------- unfinished forms
+
+// 'log' is the service form; the receipt screens call it 'svc'
+const formOf = (kind) => (kind === 'fuel' ? ui.fuel : kind === 'pay' ? ui.pay : ui.svc);
+const DRAFT_KEYS = {
+  fuel: ['mad', 'brand', 'date', 'price', 'typed', 'more', 'rcptDone'],
+  log: ['order', 'data', 'type', 'garage', 'paid', 'date', 'km', 'ticks', 'repeated', 'rcptDone'],
+  pay: ['type', 'f', 'rem', 'lead', 'rcptDone'],
+};
+const dirty = { fuel: fuelDirty, log: svcDirty, pay: payDirty };
+
+function saveDraft(kind) {
+  const form = formOf(kind);
+  const copy = JSON.parse(JSON.stringify(Object.fromEntries(DRAFT_KEYS[kind].map((k) => [k, form[k]]))));
+  copy.hasPhoto = !!form.receipt;
+  form.stashed = true;
+  if (form.receipt) putFile('draft:' + kind, form.receipt);
+  else delFile('draft:' + kind);
+  saveDevice({ drafts: { ...store.device.drafts, [kind]: copy } });
+}
+function clearDraft(kind) {
+  if (!store.device.drafts?.[kind]) return;
+  const drafts = { ...store.device.drafts };
+  delete drafts[kind];
+  delFile('draft:' + kind);
+  saveDevice({ drafts });
+}
+// A form as it was left, on top of a fresh one.
+function fromDraft(kind, fresh) {
+  const d = JSON.parse(JSON.stringify(store.device.drafts[kind]));
+  const hasPhoto = d.hasPhoto;
+  delete d.hasPhoto;
+  const form = { ...fresh, ...d, fromDraft: true };
+  if (hasPhoto) getFile('draft:' + kind).then((b) => b && (form.receipt = b));
+  return form;
+}
+// Keep a filled form, or forget the old copy when it has been emptied. Returns true when something was kept.
+function keep(kind) {
+  const form = formOf(kind);
+  if (!form || form.editId) return false;
+  if (dirty[kind](form)) return saveDraft(kind), true;
+  if (form.fromDraft || form.stashed) clearDraft(kind);
+  return false;
+}
+
+// Closing by hand (X, tap outside, Escape). Saving and deleting close without keeping anything.
+function dismissSheet() {
+  if (!ui.sheet || ui.closing) return;
+  const kept = ui.sheet.type === 'fuel' && keep('fuel');
+  closeSheet();
+  if (kept) toast('Unfinished fill-up kept under Add');
+}
+function dismissModal() {
+  if (!ui.modal || ui.mclosing) return;
+  const kind = ui.modal;
+  const kept = keep(kind);
+  closeModal();
+  if (kept) toast(kind === 'log' ? 'Unfinished service kept under Add' : 'Unfinished payment kept under Add');
+}
+
+// iOS can drop a backgrounded app, so what is being typed is kept as soon as it leaves the screen.
+function stashOpenForm() {
+  if (ui.sheet?.type === 'fuel') keep('fuel');
+  else if (ui.modal) keep(ui.modal);
+}
+
+// ---------------------------------------------------------------- opening forms
+
+function openLog(first) {
+  const draft = store.device.drafts?.log;
+  if (draft && (first !== 'oil' || draft.data.oil)) {
+    ui.svc = fromDraft('log', emptyForm());
+    return openModal('log');
+  }
+  if (first === 'oil') {
+    ui.svc = oilForm(oilState(car(), allRecords()).type);
+    return openModal('log');
+  }
+  ui.svc = emptyForm();
+  openModal('log');
+  openPicker();
+}
+function openPicker() {
+  ui.jobQuery = '';
+  ui.pickSel = {};
+  openSheet('jobs');
+}
+function openPay(type) {
+  const draft = store.device.drafts?.pay;
+  ui.pay = draft && (!type || draft.type === type) ? fromDraft('pay', payForm()) : payForm(type || 'ins');
+  openModal('pay');
+}
+function openFuel() {
+  ui.fuel = store.device.drafts?.fuel ? fromDraft('fuel', fuelForm()) : fuelForm();
+  openSheet('fuel');
+}
+function openRecord(id) {
+  const r = store.data.records[id];
+  if (!r) return;
+  if (r.kind === 'Fuel') {
+    ui.fuel = editFuelForm(id);
+    openSheet('fuel');
+  } else if (r.kind === 'Yearly') {
+    ui.pay = editPayForm(id);
+    openModal('pay');
+  } else {
+    ui.svc = editSvcForm(id);
+    openModal('log');
+  }
+}
+function openKm() {
+  if (!car()) return;
+  ui.km = { draft: fmt(derive(ui).km.est), err: '' };
+  openSheet('km');
+}
+
+// ---------------------------------------------------------------- the delete question
+
+function ask(question) {
+  ui.confirm = { yes: 'Delete', ...question };
+  document.activeElement?.blur?.();
+  render();
+}
+function closeConfirm() {
+  if (!ui.confirm || ui.confirm.closing) return;
+  const q = ui.confirm;
+  q.closing = true;
+  render();
+  setTimeout(() => {
+    if (ui.confirm === q) ui.confirm = null;
+    render();
+  }, 200);
+}
+
+function askDeleteEntry(id, close) {
+  const r = store.data.records[id];
+  if (!r) return;
+  const { what, title, lead } = deleteText(r);
+  ask({
+    t: `Delete this ${what}?`,
+    sub: [lead, r.cost ? `${fmt(r.cost)} MAD` : '', fd(r.date)].filter(Boolean).join(' · '),
+    go: () => {
+      const undo = deleteEntry(id);
+      close();
+      toast(`${title} deleted`, undo);
+    },
+  });
+}
+
 // ---------------------------------------------------------------- saves
+
+const keepPhoto = (form, id) => form.receipt && putFile('receipt:' + id, form.receipt);
+const usedDraft = (form, kind) => (form.fromDraft || form.stashed) && clearDraft(kind);
+const brandLabel = (b) => (b === 'TotalEnergies' ? 'Total' : b);
 
 function saveFuel() {
   const f = ui.fuel;
-  const c = car();
-  const mad = money(f.mad);
-  if (!(mad > 0)) return (f.err = 'Add the amount you paid'), render();
-  if (!isISO(f.date)) return (f.err = 'Pick a valid date'), render();
-  // The price is automatic (published pump price for that date) unless the person typed their own under Details
-  const typed = text(f.price) ? money(f.price) : 0;
-  if (text(f.price) && !(typed > 0)) return (f.more = true), (f.err = 'That price does not look right'), render();
-  const price = typed || dieselFor(f.date, f.brand, c.prices).v;
-  const l = Math.round((mad / price) * 100) / 100;
-  const brand = f.brand;
-  const id = uid('f_');
-  // A fill-up is a mileage reading too, so use the current km unless the person updated it
-  addFill({ id, date: f.date, mad, l, price, brand, km: c.km });
-  addRecord({ id: 'c_' + id, kind: 'Fuel', date: f.date, cost: mad, title: `Fuel · ${brand === 'TotalEnergies' ? 'Total' : brand}`, meta: `${fmt(l, 1)} L · ${price} MAD/L`, km: c.km, fillId: id });
-  saveCar({ prices: typed ? { ...(c.prices || {}), [brand]: { v: typed, date: f.date } } : c.prices || {}, lastBrand: brand });
+  const r = saveFill(f);
+  if (r.err) {
+    f.err = r.err;
+    if (r.field === 'price') f.more = true;
+    return render();
+  }
+  keepPhoto(f, r.id);
+  if (!f.editId) usedDraft(f, 'fuel');
   closeSheet();
-  toast(`Fill-up saved · ${fmt(l, 1)} L at ${brand === 'TotalEnergies' ? 'Total' : brand}`);
+  if (f.editId) toast('Changes saved', r.undo);
+  else toast(`Fill-up saved · ${fmt(r.l, 1)} L${r.brand === 'Other' ? '' : ` at ${brandLabel(r.brand)}`}`);
 }
 
 function saveKmSheet() {
@@ -585,7 +718,7 @@ function saveKmSheet() {
   const c = car();
   const v = intOf(k.draft);
   if (!v) return (k.err = 'Add the mileage'), render();
-  if (v < c.km) return (k.err = `It can't be lower than ${fmt(c.km)} km.`), render();
+  if (v < c.km) return (k.err = `It can't be lower than ${fmt(c.km)} km`), render();
   setKm(v);
   closeSheet();
   toast('Mileage updated');
@@ -593,83 +726,30 @@ function saveKmSheet() {
 
 function saveSvc() {
   const s = ui.svc;
-  const c = car();
-  if (!s.order.length) return toast('Add what was done first');
-  if (!isISO(s.date)) return toast('Pick a valid date');
-  const km = intOf(s.km) || c.km;
-  const labor = s.where === 'garage' ? money(s.labor) : 0;
-  const serviceIds = s.order.filter((id) => !REPAIR_JOBS.includes(id));
-  const repairIds = s.order.filter((id) => REPAIR_JOBS.includes(id));
-  const price = (id) => money(s.data[id].price);
-  const where = s.where === 'garage' ? (text(s.garage) || 'Garage') : 'Did it myself';
-  const rid = uid('c_');
-  let reminders = 0;
-
-  if (serviceIds.length) {
-    const cost = serviceIds.reduce((a, id) => a + price(id), 0) + (labor && serviceIds.length ? labor : 0);
-    addRecord({ id: rid, kind: 'Service', date: s.date, cost, km, title: serviceIds.map((id) => JOB[id].n).join(', '), meta: `${fmt(km)} km · ${where}`, receipt: !!s.receipt });
-  }
-  if (repairIds.length) {
-    const cost = repairIds.reduce((a, id) => a + price(id), 0) + (!serviceIds.length ? labor : 0);
-    addRecord({ id: rid + 'r', kind: 'Repairs', date: s.date, cost, km, title: repairIds.map((id) => s.data[id].what || JOB[id].n).join(', '), meta: `${fmt(km)} km · ${where}`, receipt: !!s.receipt && !serviceIds.length });
-  }
-  if (s.receipt) {
-    putFile('receipt:' + (serviceIds.length ? rid : rid + 'r'), s.receipt);
-  }
-
-  const patch = {};
-  for (const id of s.order) {
-    const d = s.data[id];
-    const every = intOf(d.every);
-    if (id === 'oil') {
-      patch.oilAt = km;
-      if (d.remOn && every && d.unit === 'km') patch.oilEvery = every;
-    } else if (id === 'belt') {
-      patch.beltLast = km;
-      if (d.remOn && every && d.unit === 'km') patch.beltEvery = every;
-      else if (!c.beltEvery) patch.beltEvery = 0;
-      if (d.remOn && every) reminders++;
-    } else {
-      const name = id === 'tires' ? 'Tires' : JOB[id].n;
-      const pid = slug(name);
-      const cur = allParts().find((p) => p.id === pid);
-      if (d.remOn && every) {
-        savePart({ id: pid, n: name, everyKm: d.unit === 'km' ? every : 0, everyMonths: d.unit === 'months' ? every : 0, lastKm: km, lastDate: s.date });
-        reminders++;
-      } else if (cur) {
-        savePart({ ...cur, lastKm: km, lastDate: s.date });
-      }
-    }
-    if (id === 'oil' && d.remOn && every) reminders++;
-  }
-  if (Object.keys(patch).length) saveCar(patch);
-  setKm(km, s.date);
-
-  // Items ticked from the fix list are done now
-  Object.keys(s.ticks).filter((k) => s.ticks[k]).forEach((fid) => patchFix(fid, { done: true, fixedOn: s.date }));
-
+  const r = saveVisit(s);
+  if (r.err) return toast(r.err);
+  keepPhoto(s, r.id);
+  if (!s.editId) usedDraft(s, 'log');
   closeModal();
-  toast(reminders ? `Service saved · ${reminders} ${reminders === 1 ? 'reminder' : 'reminders'} set` : 'Service saved');
+  if (s.editId) return toast('Changes saved', r.undo);
+  if (r.oil) {
+    const next = oilState(car(), allRecords());
+    return toast(`Saved. Next one is ${next.type}, at ${fmt(next.due)} km`);
+  }
+  toast(r.reminders ? `Service saved · ${r.reminders} ${r.reminders === 1 ? 'reminder' : 'reminders'} set` : 'Service saved');
 }
 
 function savePay() {
   const p = ui.pay;
-  const c = car();
-  const f = p.f;
-  const fields = PAY_FIELDS[p.type];
-  const amt = money(f.amt);
-  if (!(amt > 0)) return (p.err = 'Add the amount you paid'), render();
-  if (!isISO(f.paid)) return (p.err = 'Pick the date you paid'), render();
-  if ((p.type === 'ins' || p.type === 'vt') && !isISO(f.until)) return (p.err = p.type === 'ins' ? 'Add the date the policy ends' : 'Add the date of the next one'), render();
-  if (p.type === 'other' && !text(f.what)) return (p.err = 'Add what it was for'), render();
-  const names = { ins: 'Insurance', vig: 'Vignette', vt: 'Visite technique', other: text(f.what) };
-  addRecord({ kind: 'Yearly', type: p.type, date: f.paid, cost: amt, title: names[p.type] + (p.type === 'ins' && text(f.who) ? ` · ${text(f.who)}` : ''), meta: f.until ? `Until ${fd(f.until)}` : '', until: f.until || '' });
-  if (p.type === 'ins') saveCar({ insDate: f.until });
-  if (p.type === 'vt') saveCar({ vtDate: f.until });
-  void fields;
+  const r = savePayment(p);
+  if (r.err) return (p.err = r.err), render();
+  keepPhoto(p, r.id);
+  if (!p.editId) usedDraft(p, 'pay');
   closeModal();
-  toast(p.rem && p.type !== 'other' ? `Payment saved · reminder ${p.lead} before` : 'Payment saved');
-  if (p.rem && p.type !== 'other') saveDevice({ lead: leadFor(p.lead) });
+  if (p.editId) return toast('Changes saved', r.undo);
+  const remind = p.rem && p.type !== 'other';
+  toast(remind ? `Payment saved · reminder ${p.lead} before` : 'Payment saved');
+  if (remind) saveDevice({ lead: leadFor(p.lead) });
 }
 // The reminder window is a device setting; widen it if the person asked for more notice.
 function leadFor(lead) {
@@ -677,6 +757,64 @@ function leadFor(lead) {
   const cur = leadDays(store.device.lead);
   return want > cur ? (want >= 30 ? '30 days' : want >= 14 ? '2 weeks' : '1 week') : store.device.lead;
 }
+
+// ---------------------------------------------------------------- receipt photo
+
+async function openReceipt(kind, file) {
+  const form = formOf(kind);
+  if (!form) return;
+  const blob = await shrinkImage(file, 1600, 0.85);
+  const fuelPrice = () => (form.typed ? form.price : dieselFor(form.date, form.brand, car().prices).v.toFixed(2));
+  const f = kind === 'fuel' ? { amt: form.mad, date: form.date, price: fuelPrice() }
+    : kind === 'svc' ? { amt: form.paid, date: form.date, place: form.garage }
+    : { amt: form.f.amt, date: form.f.paid, place: form.f.who };
+  const r = { kind, blob, url: URL.createObjectURL(blob), stage: receiptReader.read ? 'read' : 'check', f, unsure: [], place: kind === 'svc' || (kind === 'pay' && form.type === 'ins') };
+  ui.rcpt = r;
+  render();
+  if (!receiptReader.read) return;
+  try {
+    const got = await receiptReader.read(blob, kind);
+    if (ui.rcpt !== r) return;
+    for (const k of ['amt', 'date', 'place', 'price']) if (got[k]) r.f[k] = String(got[k]);
+    r.unsure = got.unsure || [];
+  } catch (e) {
+    console.warn(e);
+    if (ui.rcpt !== r) return;
+    toast('Could not read it. Type the values.');
+  }
+  r.stage = 'check';
+  render();
+}
+function closeReceipt() {
+  if (!ui.rcpt) return;
+  URL.revokeObjectURL(ui.rcpt.url);
+  ui.rcpt = null;
+  render();
+}
+function useReceipt() {
+  const r = ui.rcpt;
+  const form = formOf(r.kind);
+  const { amt, date, place, price } = r.f;
+  if (r.kind === 'fuel') {
+    if (amt) form.mad = amt;
+    if (isISO(date)) form.date = date;
+    if (price && money(price) !== dieselFor(form.date, form.brand, car().prices).v) Object.assign(form, { price, typed: true });
+  } else if (r.kind === 'svc') {
+    if (amt) Object.assign(form, { paid: amt, repeated: false });
+    if (isISO(date)) form.date = date;
+    if (place) form.garage = place;
+  } else {
+    if (amt) form.f.amt = amt;
+    if (isISO(date)) form.f.paid = date;
+    if (place && form.type === 'ins') form.f.who = place;
+  }
+  form.receipt = r.blob;
+  form.rcptDone = true;
+  form.err = '';
+  closeReceipt();
+}
+
+// ---------------------------------------------------------------- setup and settings
 
 function saveWelcome() {
   const w = ui.welcome;
@@ -686,8 +824,7 @@ function saveWelcome() {
   if (!text(w.km)) return (w.err = 'Add the current mileage'), render();
   const oilAt = text(w.oilAt) ? intOf(w.oilAt) : km;
   if (oilAt > km) return (w.err = "Last oil change can't be above the current mileage."), render();
-  const every = intOf(w.oilEvery) || 10000;
-  saveCar({ name, sub: text(w.sub), km, oilAt, oilEvery: every, beltEvery: 0, beltLast: 0, insDate: '', vtDate: '', prices: {} });
+  saveCar({ name, sub: text(w.sub), km, oilAt, oilType: w.oilType, oilSetAt: Date.now(), beltEvery: 0, beltLast: 0, insDate: '', vtDate: '', prices: {} });
   addReading(km);
   ui.screen = 'home';
   ui.screenNav = '';
@@ -735,7 +872,7 @@ function openRem(id) {
   const ctx = derive(ui);
   const row = ctx.rows.find((r) => r.id === id);
   if (!row) return;
-  if (row.kind === 'oil') ui.rem = { kind: 'oil', n: row.n, every: String(c.oilEvery), lastKm: String(c.oilAt) };
+  if (row.kind === 'oil') ui.rem = { kind: 'oil', n: 'Oil change', lastKm: String(ctx.oil.lastKm), type: ctx.oil.lastType };
   else if (row.kind === 'belt') ui.rem = { kind: 'belt', n: row.n, every: c.beltEvery ? String(c.beltEvery) : '', lastKm: c.beltLast ? String(c.beltLast) : '' };
   else if (row.kind === 'vt' || row.kind === 'ins') ui.rem = { kind: row.kind, n: row.n, date: c[row.kind === 'vt' ? 'vtDate' : 'insDate'] || '' };
   else if (row.kind === 'vig') ui.rem = { kind: 'vig', n: row.n };
@@ -746,12 +883,19 @@ function openRem(id) {
   openSheet('rem');
 }
 
+// A hand-entered last oil change replaces whatever the logged entries said.
+function setLastOil(km, type) {
+  const o = oilState(car(), allRecords());
+  if (km !== o.lastKm || type !== o.lastType) saveCar({ oilAt: km, oilType: type, oilSetAt: Date.now() });
+}
+
 function saveRem() {
   const r = ui.rem;
   const c = car();
   if (r.kind === 'oil') {
-    if (!intOf(r.every)) return toast('Add how often');
-    saveCar({ oilEvery: intOf(r.every), oilAt: text(r.lastKm) ? intOf(r.lastKm) : c.km });
+    const km = text(r.lastKm) ? intOf(r.lastKm) : c.km;
+    if (km > c.km) return toast("Last oil change can't be above the current mileage");
+    setLastOil(km, r.type);
   } else if (r.kind === 'belt') {
     if (!intOf(r.every)) return toast('Add how often');
     saveCar({ beltEvery: intOf(r.every), beltLast: text(r.lastKm) ? intOf(r.lastKm) : c.km });
@@ -777,10 +921,9 @@ function saveCarForm() {
   const km = intOf(k.km);
   const oilAt = text(k.oilAt) ? intOf(k.oilAt) : km;
   if (oilAt > km) return (k.err = "Last oil change can't be above the current mileage."), render();
-  const every = intOf(k.oilEvery);
-  if (!every) return (k.err = 'Add the oil change interval'), render();
   const c = car();
-  saveCar({ name: text(k.name), sub: text(k.sub), oilAt, oilEvery: every });
+  setLastOil(oilAt, k.oilType);
+  saveCar({ name: text(k.name), sub: text(k.sub) });
   if (km !== c.km) correctKm(km);
   closeSheet();
   toast('Car updated');
@@ -834,18 +977,21 @@ function notifyIfDue() {
   };
   for (const r of c.rows) {
     if (r.group !== 'soon') continue;
-    const cat = r.kind === 'oil' || r.kind === 'belt' || r.kind === 'part' ? (r.kind === 'oil' ? 'oil' : 'km') : 'papers';
-    if (!dev.notif[cat === 'km' ? 'oil' : cat]) continue;
+    if (!dev.notif[r.kind === 'vig' || r.kind === 'vt' || r.kind === 'ins' ? 'papers' : 'oil']) continue;
     add('row-' + r.id, r.n, r.tone === 'overdue' ? `Overdue · ${r.v}` : r.v);
   }
   if (dev.notif.fixes && c.openSoon.length) add('fix-soon', 'Fix soon', c.openSoon[0].t);
-  const last = c.kmUpdated;
-  if (dev.notif.km && c.perDay && /Updated (\d+ [A-Z][a-z]{2})/.test(last)) add('km', 'Update your mileage', `${last}. A fresh number keeps reminders accurate.`);
-  if (!out.length) return;
+  // Mileage: only once the last entry is two weeks old. Tapping it opens the mileage sheet.
+  const stale = dev.notif.km && c.kmDate && c.km.age >= 14 && sent.km !== today;
+  if (stale) sent.km = today;
+  if (!out.length && !stale) return;
   saveDevice({ lastNotified: sent });
   navigator.serviceWorker?.ready.then((reg) => {
+    const icon = 'icons/icon-192.png';
+    if (stale) reg.showNotification('Check your mileage', { body: `Your last entry is ${c.km.age} days old.${c.km.estimated ? ` You’re probably around ${fmt(c.km.est)} km now.` : ''}`, icon, tag: 'pitstop-km', data: { open: 'km' } });
+    if (!out.length) return;
     const [title, body] = out.length === 1 ? out[0] : [`${out.length} reminders`, out.map((o) => o[0]).join(', ')];
-    reg.showNotification(`Pitstop · ${title}`, { body, icon: 'icons/icon-192.png', tag: 'pitstop' });
+    reg.showNotification(`Pitstop · ${title}`, { body, icon, tag: 'pitstop' });
   }).catch(() => {});
 }
 
@@ -855,12 +1001,21 @@ const ACT = {
   go: (el) => go(el.dataset.to, el.dataset.nav || 'tab'),
   tab: (el) => go(el.dataset.to, 'tab'),
   back,
+  'go-reminders': () => go('reminders', 'push'),
   'go-notifs': () => go('notifs', 'push'),
   'go-glovebox': () => go('glovebox', 'push'),
   'go-scan': () => go('scan', 'push'),
-  scrim: () => closeSheet(),
-  closesheet: () => closeSheet(),
-  closemodal: () => closeModal(),
+  scrim: () => dismissSheet(),
+  closesheet: () => dismissSheet(),
+  closemodal: () => dismissModal(),
+  confirmscrim: () => closeConfirm(),
+  confirmkeep: () => closeConfirm(),
+  confirmyes: () => {
+    const q = ui.confirm;
+    if (!q || q.closing) return;
+    closeConfirm();
+    q.go();
+  },
   undo: () => {
     clearTimeout(toastTimer);
     const fn = undoFn;
@@ -874,25 +1029,27 @@ const ACT = {
   openadd: () => openSheet('add'),
   openlog: () => openLog(),
   logoil: () => openLog('oil'),
-  openpay: (el) => openPay(el?.dataset?.v || 'ins'),
+  openpay: (el) => openPay(el?.dataset?.v),
+  openrec: (el) => openRecord(el.dataset.id),
 
   // fuel and km
-  openfuel: () => {
-    const c = car();
-    const brand = c.lastBrand || 'Afriquia';
-    ui.fuel = { mad: '', brand, date: todayISO(), price: '', more: false, err: '' };
-    openSheet('fuel');
-  },
+  openfuel: openFuel,
   fuelquick: (el) => ((ui.fuel.mad = el.dataset.v), (ui.fuel.err = ''), render()),
   fuelbrand: (el) => {
-    ui.fuel.brand = el.dataset.v;
+    // a typed price belongs to the station it was typed for
+    Object.assign(ui.fuel, { brand: el.dataset.v, price: '', typed: false, err: '' });
     render();
   },
   fuelmore: () => ((ui.fuel.more = !ui.fuel.more), render()),
   savefuel: saveFuel,
-  openkm: () => ((ui.km = { draft: String(car().km), err: '' }), openSheet('km')),
-  kmstep: (el) => ((ui.km.draft = String(intOf(ui.km.draft) + Number(el.dataset.v))), (ui.km.err = ''), render()),
+  delfuel: () => askDeleteEntry(ui.fuel.editId, closeSheet),
+  openkm: openKm,
+  kmstep: (el) => ((ui.km.draft = fmt(Math.max(0, intOf(ui.km.draft) + Number(el.dataset.v)))), (ui.km.err = ''), render()),
   savekm: saveKmSheet,
+
+  // receipt
+  rcptclose: closeReceipt,
+  rcptuse: useReceipt,
 
   // fixes
   addfix: () => {
@@ -940,23 +1097,18 @@ const ACT = {
     closeSheet();
   },
   fxdelete: () => {
-    if (!ui.fxDel) {
-      ui.fxDel = true;
-      render();
-      setTimeout(() => {
-        ui.fxDel = false;
-        render();
-      }, 3000);
-      return;
-    }
-    const id = ui.sheet.id;
-    const f = allFixes().find((x) => x.id === id);
-    removeFix(id);
-    ui.fxDel = false;
-    closeSheet();
-    toast(`Deleted · ${f?.t || 'fix'}`, () => restoreFix(id));
+    const f = allFixes().find((x) => x.id === ui.sheet.id);
+    if (!f) return;
+    ask({
+      t: 'Delete this fix?',
+      sub: f.t,
+      go: () => {
+        const undo = transaction(() => removeFix(f.id));
+        closeSheet();
+        toast(`${f.t} deleted`, undo);
+      },
+    });
   },
-
   // reminders
   openrow: (el) => openRem(el.dataset.id),
   openpick: () => openSheet('pick'),
@@ -966,12 +1118,19 @@ const ACT = {
   },
   saverem: saveRem,
   stoprem: () => {
-    const id = ui.rem.id;
-    const p = allParts().find((x) => x.id === id);
-    removePart(id);
-    closeSheet();
-    toast(`Stopped tracking ${ui.rem.n.toLowerCase()}`, () => p && savePart(p));
+    const { id, n } = ui.rem;
+    ask({
+      t: 'Stop tracking this part?',
+      sub: n,
+      yes: 'Remove',
+      go: () => {
+        const undo = transaction(() => removePart(id));
+        closeSheet();
+        toast(`Stopped tracking ${n.toLowerCase()}`, undo);
+      },
+    });
   },
+  remtype: (el) => ((ui.rem.type = el.dataset.v), render()),
   opensetup: () => {
     const c = car();
     ui.setup = { ins: '', vt: '', belt: '', beltLast: '' };
@@ -980,8 +1139,8 @@ const ACT = {
   },
   savesetup: saveSetup,
 
-  // service modal
-  openpicker: () => ((ui.jobQuery = ''), (ui.pickSel = {}), openSheet('jobs')),
+  // service form
+  openpicker: openPicker,
   picktoggle: (el) => {
     const id = el.dataset.id;
     if (ui.svc.data[id]) return;
@@ -991,15 +1150,19 @@ const ACT = {
   addpicked: () => {
     const ids = Object.keys(ui.pickSel).filter((k) => ui.pickSel[k]);
     if (!ids.length) return;
-    ids.forEach((id) => {
-      ui.svc.order.push(id);
-      ui.svc.data[id] = jobData(id);
-    });
+    ids.forEach((id) => toggleJob(ui.svc, id));
     ui.pickSel = {};
-    const one = ids.length === 1 ? ids[0] : null;
-    closeSheet(() => {
-      if (one && JOB[one].t !== 'labor') openSheet('job', { id: one });
-    });
+    closeSheet();
+  },
+  pickoil: (el) => (setOilType(ui.svc, el.dataset.v), closeSheet()),
+  oiltype: (el) => (setOilType(ui.svc, el.dataset.v), render()),
+  filter: (el) => (toggleJob(ui.svc, el.dataset.id), render()),
+  samelast: () => {
+    const s = ui.svc;
+    const same = lastSame(s);
+    if (s.repeated || !same) Object.assign(s, { paid: '', repeated: false });
+    else Object.assign(s, { paid: String(same.cost), garage: s.garage || same.garage, repeated: true });
+    render();
   },
   openjob: (el) => openSheet('job', { id: el.dataset.id }),
   jobaxle: (el) => ((ui.svc.data[ui.sheet.id].axle = el.dataset.v), render()),
@@ -1012,31 +1175,56 @@ const ACT = {
   closejob: () => closeSheet(),
   jobremove: () => {
     const id = ui.sheet.id;
-    ui.svc.order = ui.svc.order.filter((x) => x !== id);
-    delete ui.svc.data[id];
-    delete ui.svc.ticks[id];
-    closeSheet();
+    ask({
+      t: 'Remove this job?',
+      sub: JOB[id].n,
+      yes: 'Remove',
+      go: () => closeSheet(() => (toggleJob(ui.svc, id), render())),
+    });
   },
-  where: (el) => ((ui.svc.where = el.dataset.v), render()),
   tickfix: (el) => ((ui.svc.ticks[el.dataset.id] = !ui.svc.ticks[el.dataset.id]), render()),
   savesvc: saveSvc,
+  delsvc: () => askDeleteEntry(ui.svc.editId, closeModal),
+  startover: () => {
+    if (ui.modal === 'pay') {
+      clearDraft('pay');
+      ui.pay = payForm(ui.pay.type);
+      return render();
+    }
+    clearDraft('log');
+    if (isOil(ui.svc)) {
+      ui.svc = oilForm(ui.svc.type);
+      return render();
+    }
+    ui.svc = emptyForm();
+    openPicker();
+  },
 
-  // payment modal
-  paytype: (el) => (setPayType(el.dataset.v), render()),
+  // payment form
+  paytype: (el) => {
+    const p = ui.pay;
+    if (p.type === el.dataset.v) return;
+    Object.assign(p, { type: el.dataset.v, err: '', f: { ...blankPayFields(), paid: p.f.paid, amt: p.f.amt } });
+    render();
+  },
   payrem: () => ((ui.pay.rem = !ui.pay.rem), render()),
   paylead: (el) => ((ui.pay.lead = el.dataset.v), render()),
   savepay: savePay,
+  delpay: () => askDeleteEntry(ui.pay.editId, closeModal),
 
   // welcome
   welcomego: saveWelcome,
+  welcometype: (el) => ((ui.welcome.oilType = el.dataset.v), render()),
   welcomejoin: welcomeJoin,
 
   // car and settings
   opencar: () => {
     const c = car();
-    ui.carForm = { name: c.name, sub: c.sub || '', km: String(c.km), oilAt: String(c.oilAt), oilEvery: String(c.oilEvery), err: '' };
+    const o = oilState(c, allRecords());
+    ui.carForm = { name: c.name, sub: c.sub || '', km: String(c.km), oilAt: String(o.lastKm), oilType: o.lastType, err: '' };
     openSheet('car');
   },
+  cartype: (el) => ((ui.carForm.oilType = el.dataset.v), render()),
   savecar: saveCarForm,
   exportcsv: exportCsv,
   backup,
@@ -1106,24 +1294,21 @@ const ACT = {
 
   // papers
   viewdoc: (el) => openSheet('doc', { id: el.dataset.id }),
-  docremove: async () => {
-    if (!ui.docDel) {
-      ui.docDel = true;
-      render();
-      setTimeout(() => {
-        ui.docDel = false;
-        render();
-      }, 3000);
-      return;
-    }
+  docremove: () => {
     const id = ui.sheet.id;
-    if (DOC_DEFS.some((d) => d[0] === id)) saveDoc(id, { file: '', type: '' });
-    else removeDoc(id);
-    await delFile('doc:' + id);
-    forget('doc:' + id);
-    ui.docDel = false;
-    closeSheet();
-    toast('Scan removed');
+    ask({
+      t: 'Remove this scan?',
+      sub: derive(ui).docDefs.find((d) => d.id === id)?.n || '',
+      yes: 'Remove',
+      go: async () => {
+        if (DOC_DEFS.some((d) => d[0] === id)) saveDoc(id, { file: '', type: '' });
+        else removeDoc(id);
+        await delFile('doc:' + id);
+        forget('doc:' + id);
+        closeSheet();
+        toast('Scan removed');
+      },
+    });
   },
 
   // car scan
@@ -1159,11 +1344,15 @@ const IN = {
   fixtext: (v) => (ui.fixText = v),
   notiftime: (v) => saveDevice({ notifTime: v }),
   scantext: (v) => ((ui.scan.text = v), (ui.scan.err = '')),
-  jobprice: (v, el) => (ui.svc.data[el.dataset.k].price = v),
+  svcpaid: (v) => ((ui.svc.paid = v), (ui.svc.repeated = false)),
   svcdate: (v) => (ui.svc.date = v),
   svckm: (v) => (ui.svc.km = v),
   garage: (v) => (ui.svc.garage = v),
-  labor: (v) => (ui.svc.labor = v),
+  fuelprice: (v) => ((ui.fuel.price = v), (ui.fuel.typed = true), (ui.fuel.err = '')),
+  rcptf: (v, el) => {
+    ui.rcpt.f[el.dataset.k] = v;
+    ui.rcpt.unsure = ui.rcpt.unsure.filter((k) => k !== el.dataset.k);
+  },
   payf: (v, el) => ((ui.pay.f[el.dataset.k] = v), (ui.pay.err = '')),
   w: (v, el) => ((ui.welcome[el.dataset.k] = v), (ui.welcome.err = '')),
   fuel: (v, el) => ((ui.fuel[el.dataset.k] = v), (ui.fuel.err = '')),
@@ -1190,10 +1379,7 @@ async function onFile(el) {
   el.value = '';
   if (!file) return;
   try {
-    if (kind === 'receipt') {
-      ui.svc.receipt = await shrinkImage(file);
-      return render();
-    }
+    if (kind === 'rcpt') return await openReceipt(el.dataset.kind, file);
     if (kind === 'fixphoto') {
       const id = el.dataset.id;
       await putFile('fix:' + id, await shrinkImage(file));
@@ -1229,10 +1415,11 @@ async function onFile(el) {
 root.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || !root.contains(el)) return;
-  if (el.dataset.act === 'scrim' && e.target !== el) return;
+  const backdrop = el.dataset.act === 'scrim' || el.dataset.act === 'confirmscrim';
+  if (backdrop && e.target !== el) return;
   const fn = ACT[el.dataset.act];
   if (!fn) return;
-  if (el.dataset.act !== 'scrim') haptic();
+  if (!backdrop) haptic();
   fn(el, e);
 });
 
@@ -1262,11 +1449,23 @@ root.addEventListener('keydown', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (ui.sheet) closeSheet();
-  else if (ui.modal) closeModal();
+  if (ui.confirm) closeConfirm();
+  else if (ui.rcpt) closeReceipt();
+  else if (ui.sheet) dismissSheet();
+  else if (ui.modal) dismissModal();
 });
 
 root.addEventListener('focusin', (e) => {
+  // the mileage is usually only a few km out, so select the last three digits
+  if (e.target.matches?.('[data-in="kmdraft"]')) {
+    const el = e.target;
+    setTimeout(() => el.setSelectionRange(Math.max(0, el.value.length - 3), el.value.length), 0);
+  }
+  // the price comes filled in, so typing should replace it rather than add to it
+  if (e.target.matches?.('[data-in="fuelprice"]')) {
+    const el = e.target;
+    setTimeout(() => el.select(), 0);
+  }
   if (e.target.matches?.('[data-in="fixtext"]') && !ui.fixOpen) {
     ui.fixOpen = true;
     render();
@@ -1316,7 +1515,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     notifyIfDue();
     render();
-  }
+  } else stashOpenForm();
 });
 
 startSync();
@@ -1333,6 +1532,14 @@ function homeWordmark() {
 const splash = window.pitstopSplash;
 splash?.loaded(homeWordmark);
 notifyIfDue();
+// opened from the mileage notification
+if (new URLSearchParams(location.search).get('open') === 'km') {
+  history.replaceState(history.state, '', location.pathname);
+  openKm();
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.open === 'km' && !ui.modal) openKm();
+});
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
@@ -1352,4 +1559,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // handy for tests and debugging in the browser console
-window.__pitstop = { ui, store, render, kbApply };
+window.__pitstop = { ui, store, render, kbApply, receipt: receiptReader };

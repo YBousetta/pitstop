@@ -1,4 +1,4 @@
-// Settings, Notifications, Car papers and Car scan.
+// Settings, Notifications, Documents and Car scan.
 import { esc, fmt, fdRel } from '../util.js';
 import { ic, I } from '../icons.js';
 import { LEADS, LEAD_KMS } from '../catalog.js';
@@ -25,8 +25,9 @@ export function settingsView(c) {
       ${chev}
     </button>
     <div class="list">
-      ${row('go-notifs', 'bellFull', 'Notifications', dev.notif.all ? 'On' : 'Off', false)}
-      ${row('go-glovebox', 'doc', 'Car papers', `${c.docCount} of ${c.docDefs.length}`)}
+      ${row('go-reminders', 'calendarSharp', 'Reminders', c.need.count ? `${c.need.count} need${c.need.count === 1 ? 's' : ''} info` : '', false)}
+      ${row('go-notifs', 'bellFull', 'Notifications', dev.notif.all ? 'On' : 'Off')}
+      ${row('go-glovebox', 'doc', 'Documents', `${c.docCount} of ${c.docDefs.length}`)}
       ${row('go-scan', 'pulse', 'Car scan', '')}
     </div>
     <div style="display:flex;flex-direction:column;gap:8px">
@@ -46,20 +47,19 @@ export function notifsView(c) {
   const toggles = [
     ['all', 'Allow notifications', true],
     ['oil', 'Oil change and service', false],
-    ['papers', 'Yearly papers', false],
+    ['papers', 'Yearly payments', false],
     ['fixes', 'Fix list', false],
-    ['km', 'Mileage check', false],
+    ['km', 'Mileage', false, 'Only when your last entry is 2 weeks old'],
   ];
   return `<div data-key="notifs" class="${c.navClass}" style="display:flex;flex-direction:column;gap:16px">
     ${back(c)}
     <h1 class="h1" style="margin-top:-10px">Notifications</h1>
     <div class="list">
-      ${toggles.map(([k, label, bold], i) => `<div class="row" style="border-top:${i ? '1px solid var(--ln)' : '0'}">
-        <span class="grow" style="font-weight:${bold ? 500 : 400}">${label}</span>
+      ${toggles.map(([k, label, bold, sub], i) => `<div class="row" style="border-top:${i ? '1px solid var(--ln)' : '0'}">
+        <span class="col grow"><span style="font-weight:${bold ? 500 : 400}">${label}</span>${sub ? `<span class="cap">${sub}</span>` : ''}</span>
         ${sw(!!n[k], label, 'notif', `data-v="${k}"`, k === 'all' || n.all)}
       </div>`).join('')}
     </div>
-    <span class="cap" style="padding:0 4px;margin-top:-8px">Reminders appear when you open Pitstop. A web app cannot wake your phone on its own.</span>
     <div style="display:flex;flex-direction:column;gap:8px">
       <span class="lbl">Remind me before</span>
       ${seg(LEADS.map((o) => [o, o]), c.dev.lead, 'lead', 'Days before')}
@@ -87,12 +87,12 @@ export function papersView(c) {
   };
   return `<div data-key="glovebox" class="${c.navClass}" style="display:flex;flex-direction:column;gap:16px">
     ${back(c)}
-    <h1 class="h1" style="margin-top:-8px">Car papers</h1>
+    <h1 class="h1" style="margin-top:-10px">Documents</h1>
     <div style="display:flex;flex-direction:column;gap:8px">
       <div class="list">${c.docDefs.map(doc).join('')}</div>
       <span class="cap" style="padding:0 4px">PDF or image, from your scanner app or Files. Scans stay on this phone.</span>
     </div>
-    <label class="btn bp" style="cursor:pointer">${ic('plus', { size: 16 })}Add another paper<input class="file" type="file" accept="application/pdf,image/*" aria-label="Upload another paper" data-file="uploadother"></label>
+    <label class="btn bp" style="cursor:pointer">${ic('plus', { size: 16 })}Add another document<input class="file" type="file" accept="application/pdf,image/*" aria-label="Upload another document" data-file="uploadother"></label>
   </div>`;
 }
 

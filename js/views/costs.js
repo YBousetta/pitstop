@@ -1,6 +1,7 @@
 // Costs tab: yearly total, category split, history grouped by month.
 import { esc, fmt, MONTHS_LONG, parseISO } from '../util.js';
-import { ic } from '../icons.js';
+import { ic, I } from '../icons.js';
+import { recordMeta, entryTitle } from '../visits.js';
 import { COST_CATS } from '../catalog.js';
 import { costTotals } from '../predict.js';
 import { seg } from './parts.js';
@@ -46,11 +47,16 @@ export function costsView(c, ui) {
     ${groups.map((g) => `<div style="display:flex;flex-direction:column;gap:8px" data-key="cg-${esc(g.title)}-${esc(ui.hf)}-${ui.year}">
       <span class="lbl">${esc(g.title)}</span>
       <div class="list">
-        ${g.rows.map((r, i) => `<div class="row" data-key="cr-${esc(r.id)}" style="padding:12px 16px 12px 12px;border-top:${i ? '1px solid var(--ln)' : '0'}">
+        ${g.rows.map((r, i) => {
+          const title = entryTitle(r);
+          const meta = recordMeta(r, c.fillById[r.fillId], c.today);
+          return `<button class="row" data-key="cr-${esc(r.id)}" data-act="openrec" data-id="${esc(r.id)}" aria-label="Edit ${esc(title)}, ${esc(meta)}" style="padding:12px 10px 12px 12px;border-top:${i ? '1px solid var(--ln)' : '0'}">
           <span class="tile" style="color:var(--t2)">${ic(KIND_ICON[r.kind] || 'alert', { join: true })}</span>
-          <span class="col grow"><span style="font-weight:500">${esc(r.title)}</span><span class="cap">${esc(r.meta)}</span></span>
+          <span class="col grow"><span style="font-weight:500">${esc(title)}</span><span class="cap">${esc(meta)}</span></span>
           ${r.cost ? `<span class="num" style="font-weight:500;white-space:nowrap;flex-shrink:0">${fmt(r.cost)} MAD</span>` : '<span class="cap">No cost</span>'}
-        </div>`).join('')}
+          ${I.chev()}
+        </button>`;
+        }).join('')}
       </div>
     </div>`).join('')}
 
