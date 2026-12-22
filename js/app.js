@@ -52,7 +52,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '11';
+const BUILD = '12';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
