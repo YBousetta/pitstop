@@ -52,7 +52,7 @@ const ui = {
 
 // ---------------------------------------------------------------- viewport
 
-const BUILD = '10';
+const BUILD = '11';
 const LAYOUT_KEY = 'pitstop.layout';
 const savedLayout = () => { try { return localStorage.getItem(LAYOUT_KEY) || ''; } catch { return ''; } };
 
@@ -1321,14 +1321,27 @@ document.addEventListener('visibilitychange', () => {
 
 startSync();
 render();
+
+// The launch splash (inline in index.html) waits for this. The word lands on the Home wordmark when
+// Home is what is on screen; otherwise it just fades.
+function homeWordmark() {
+  if (!getCar() || ui.screen !== 'home' || ui.sheet || ui.modal) return null;
+  const mark = root.querySelector('h1.brand');
+  const box = mark?.getBoundingClientRect();
+  return box && box.width && box.top >= 0 && box.bottom <= window.innerHeight ? mark : null;
+}
+const splash = window.pitstopSplash;
+splash?.loaded(homeWordmark);
 notifyIfDue();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    await splash?.gone; // let the splash finish, then reload without showing it twice
     if (!hadController || reloaded || ui.modal || ui.sheet) return; // first install: nothing to replace; never interrupt a form
     reloaded = true;
+    splash?.skipNext();
     location.reload();
   });
   navigator.serviceWorker.register('sw.js').then((reg) => {

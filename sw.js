@@ -1,10 +1,10 @@
 // Network first (so updates show up), with the cache as an offline fallback.
 // Bump CACHE when the list of files below changes.
-const CACHE = 'pitstop-v10';
+const CACHE = 'pitstop-v11';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'fonts/inter-latin.woff2', 'fonts/jetbrains-mono-latin.woff2',
-  'js/app.js', 'js/art.js', 'js/catalog.js', 'js/context.js', 'js/files.js', 'js/icons.js', 'js/merge.js',
+  'js/app.js', 'js/art.js', 'js/catalog.js', 'js/context.js', 'js/files.js', 'js/fuelprices.js', 'js/icons.js', 'js/merge.js',
   'js/morph.js', 'js/predict.js', 'js/store.js', 'js/sync.js', 'js/util.js',
   'js/views/costs.js', 'js/views/fixes.js', 'js/views/home.js', 'js/views/modals.js', 'js/views/parts.js',
   'js/views/settings.js', 'js/views/sheets.js', 'js/views/upcoming.js',
